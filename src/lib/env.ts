@@ -49,7 +49,9 @@ export const env = {
   supabase: resolveSupabaseConfig(),
   googleClientId: resolveGoogleClientId(),
   appEnv: rawEnv.VITE_APP_ENV?.trim() ?? "development",
-  enablePwa: rawEnv.VITE_ENABLE_PWA !== "false"
+  enablePwa: rawEnv.VITE_ENABLE_PWA !== "false",
+  /** Bot number in international format, digits only (e.g. 237670000000). Enables the "Open WhatsApp" button. */
+  whatsappBotNumber: (rawEnv.VITE_WHATSAPP_BOT_NUMBER ?? "").replace(/\D/g, "")
 };
 
 export const isSupabaseConfigured =
