@@ -31,7 +31,8 @@
 
 ## 2. Current / In-Progress Tasks
 - ~~[x] **WEB-011: Multi-Device Sync Verification**: Validate real-time record reflection on Web when changes occur on Mobile or WhatsApp.~~
-- [ ] **WEB-012: WhatsApp Linking Modal**: Create UI dialog displaying a QR code / deep link to pair user account with WhatsApp bot.
+- ~~[x] **WEB-012: WhatsApp Linking UI**: Settings → WhatsApp card using server-generated codes (`create_phone_link_code`), live countdown, copy + one-click `wa.me` deep link (`VITE_WHATSAPP_BOT_NUMBER`), realtime/poll status refresh from `profiles.phone_number`, and Disconnect (`unlink_phone_number`). Needs Platform migration `0005`.~~
+- [ ] **WEB-013: WhatsApp QR Code**: Show a QR of the `wa.me` deep link so desktop users can scan with their phone.
 
 ---
 
