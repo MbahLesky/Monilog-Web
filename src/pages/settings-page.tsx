@@ -57,8 +57,8 @@ export type SettingsTabId =
   | "backup_restore"
   | "tutorials";
 
-const APP_VERSION = "1.3.2";
-const APP_BUILD = "8";
+const APP_VERSION = "1.3.3";
+const APP_BUILD = "9";
 
 export function SettingsPage() {
   const navigate = useNavigate();
