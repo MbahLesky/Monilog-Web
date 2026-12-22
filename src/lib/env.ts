@@ -6,6 +6,9 @@ const VERIFIED_SUPABASE_ANON_KEY =
 const VERIFIED_GOOGLE_CLIENT_ID =
   "719974512803-3td26n369dd67ueurmub54plggakm24r.apps.googleusercontent.com";
 
+/** Live Moniilog WhatsApp bot (public number). Override with VITE_WHATSAPP_BOT_NUMBER. */
+const DEFAULT_WHATSAPP_BOT_NUMBER = "237680209597";
+
 const DECOMMISSIONED_SUPABASE_REFS = ["tzdmojpwlycvklrbilyo", "your-project-ref"];
 const DECOMMISSIONED_GOOGLE_CLIENTS = [
   "719974512803-ma49ncdnkq0m201udlu71bj9l563eb7g",
@@ -49,7 +52,9 @@ export const env = {
   supabase: resolveSupabaseConfig(),
   googleClientId: resolveGoogleClientId(),
   appEnv: rawEnv.VITE_APP_ENV?.trim() ?? "development",
-  enablePwa: rawEnv.VITE_ENABLE_PWA !== "false"
+  enablePwa: rawEnv.VITE_ENABLE_PWA !== "false",
+  /** Bot number in international format, digits only (e.g. 237670000000). Enables the "Open WhatsApp" button. */
+  whatsappBotNumber: (rawEnv.VITE_WHATSAPP_BOT_NUMBER?.trim() || DEFAULT_WHATSAPP_BOT_NUMBER).replace(/\D/g, "")
 };
 
 export const isSupabaseConfigured =

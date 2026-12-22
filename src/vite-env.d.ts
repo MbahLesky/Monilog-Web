@@ -14,6 +14,7 @@ interface ImportMetaEnv {
   readonly VITE_GOOGLE_CLIENT_ID?: string;
   readonly VITE_APP_ENV?: string;
   readonly VITE_ENABLE_PWA?: string;
+  readonly VITE_WHATSAPP_BOT_NUMBER?: string;
 }
 
 interface ImportMeta {
