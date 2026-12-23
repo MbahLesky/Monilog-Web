@@ -9,12 +9,12 @@ export function OnboardingRoute() {
   const isGuest = useAuthStore((state) => state.isGuest);
   const { loading, complete } = useOnboardingStatus();
 
-  if (status === "checking" || loading) {
+  if (loading) {
     return <SessionRestorePage />;
   }
 
   if (status !== "signed_in" && !isGuest) {
-    return <Navigate to={ROUTES.login} replace />;
+    return <Navigate to={ROUTES.welcome} replace />;
   }
 
   if (complete) {

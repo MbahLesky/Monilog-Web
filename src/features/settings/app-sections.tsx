@@ -1,0 +1,182 @@
+import { toast } from "sonner";
+import { ArrowRightLeft, DatabaseBackup, FileDown, FileUp, History, PencilLine, PlayCircle } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { Row, RowList } from "@/components/data-display/row-list";
+import { CurrencyList } from "@/components/forms/currency-list";
+import { FieldShell } from "@/components/forms/field-shell";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { Switch } from "@/components/ui/switch";
+import { settingsRepository } from "@/db/repositories/settings-repository";
+import { useRestoreBackup } from "@/features/import-export/use-restore-backup";
+import { useLiveQuery } from "@/lib/live-query";
+import { ROUTES } from "@/routes/route-constants";
+import { jsonBackupService } from "@/services/json-backup-service";
+import { notificationService } from "@/services/notification-service";
+import { useUiStore } from "@/store/ui-store";
+import type { AppLanguage, AppSettings, ThemeMode } from "@/types";
+
+type Updates = Parameters<typeof settingsRepository.updateSettings>[0];
+
+function useSaveSettings() {
+  const { t } = useTranslation();
+  return (updates: Updates) => {
+    settingsRepository.updateSettings(updates).catch(() => toast.error(t("saveFailed")));
+  };
+}
+
+export function CurrencySection({ settings }: { settings: AppSettings }) {
+  const save = useSaveSettings();
+  return <CurrencyList value={settings.currencyCode} onChange={(currencyCode) => save({ currencyCode })} />;
+}
+
+export function LookSection({ settings }: { settings: AppSettings }) {
+  const { t } = useTranslation();
+  const save = useSaveSettings();
+  return (
+    <>
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">{t("language")}</p>
+        <Segmented<AppLanguage>
+          label={t("language")}
+          value={settings.language}
+          options={[
+            { value: "en", label: "English" },
+            { value: "fr", label: "Français" }
+          ]}
+          onChange={(language) => save({ language })}
+        />
+      </div>
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">{t("theme")}</p>
+        <Segmented<ThemeMode>
+          label={t("theme")}
+          value={settings.themeMode}
+          options={[
+            { value: "light", label: t("light") },
+            { value: "dark", label: t("dark") },
+            { value: "system", label: t("system") }
+          ]}
+          onChange={(themeMode) => save({ themeMode })}
+        />
+      </div>
+    </>
+  );
+}
+
+export function ReminderSection() {
+  const { t } = useTranslation();
+  const reminder = useLiveQuery(() => settingsRepository.getNotificationPreferences(), []);
+  if (!reminder) return null;
+
+  async function toggle(enabled: boolean) {
+    if (enabled) {
+      const permission = await notificationService.requestPermission();
+      if (permission !== "granted") toast.info(t("notificationsBlocked"));
+    }
+    await settingsRepository.updateNotificationPreferences({ enabled });
+  }
+
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{t("webReminderSubtitle")}</p>
+      <RowList>
+        <Row title={t("dailyReminder")}>
+          <Switch
+            aria-label={t("dailyReminder")}
+            checked={reminder.enabled}
+            onCheckedChange={(enabled) => void toggle(enabled)}
+          />
+        </Row>
+      </RowList>
+      {reminder.enabled ? (
+        <FieldShell label={t("remindMeAt")} htmlFor="reminderTime">
+          <Input
+            id="reminderTime"
+            type="time"
+            value={reminder.reminderTime ?? "20:00"}
+            onChange={(event) => {
+              if (event.target.value) {
+                void settingsRepository.updateNotificationPreferences({ reminderTime: event.target.value });
+              }
+            }}
+          />
+        </FieldShell>
+      ) : null}
+    </>
+  );
+}
+
+export function DataSection() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { restore, fileInput } = useRestoreBackup();
+
+  async function backUp() {
+    try {
+      await jsonBackupService.createBackup();
+      toast.success(t("backupCreated"));
+    } catch {
+      toast.error(t("backupFailed"));
+    }
+  }
+
+  return (
+    <>
+      <RowList>
+        <Row
+          icon={FileUp}
+          title={t("importRecords")}
+          subtitle={t("importRecordsSubtitle")}
+          onClick={() => navigate(ROUTES.importData)}
+          opens
+        />
+        <Row
+          icon={FileDown}
+          title={t("exportPdfCsv")}
+          subtitle={t("exportPdfCsvSubtitle")}
+          onClick={() => navigate(ROUTES.exportData)}
+          opens
+        />
+      </RowList>
+      <RowList>
+        <Row
+          icon={DatabaseBackup}
+          title={t("createBackup")}
+          subtitle={t("webBackupSubtitle")}
+          onClick={() => void backUp()}
+        />
+        <Row icon={History} title={t("restoreFromBackup")} subtitle={t("webRestoreSubtitle")} onClick={restore} />
+      </RowList>
+      {fileInput}
+    </>
+  );
+}
+
+export function HelpSection() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const setTourStep = useUiStore((state) => state.setTourStep);
+
+  return (
+    <>
+      <RowList>
+        <Row
+          icon={PlayCircle}
+          title={t("takeTour")}
+          subtitle={t("takeTourSubtitle")}
+          onClick={() => {
+            setTourStep("add");
+            navigate(ROUTES.dashboard);
+          }}
+          opens
+        />
+      </RowList>
+      <RowList>
+        <Row icon={PencilLine} title={t("webHelpEdit")} />
+        <Row icon={ArrowRightLeft} title={t("webHelpTransfer")} />
+      </RowList>
+    </>
+  );
+}

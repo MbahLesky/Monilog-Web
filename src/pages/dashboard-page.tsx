@@ -1,169 +1,155 @@
-import { useLiveQuery } from "@/lib/live-query";
-import {
-  ArrowRightLeft,
-  ArrowRight,
-  ChartPie,
-  CreditCard,
-  Plus,
-  ReceiptText,
-  TrendingDown,
-  TrendingUp
-} from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useMemo } from "react";
+import { Sparkles } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router-dom";
 import { BudgetManager } from "@/components/budget/budget-manager";
+import { Row, RowList, SectionTitle } from "@/components/data-display/row-list";
+import { Stat } from "@/components/data-display/stat";
 import { RecurringManager } from "@/components/recurring/recurring-manager";
-import { EmptyState } from "@/components/data-display/empty-state";
-import { MetricCard } from "@/components/data-display/metric-card";
-import { PageShell } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { dashboardRepository } from "@/db/repositories/dashboard-repository";
-import { settingsRepository } from "@/db/repositories/settings-repository";
+import { settingsPath } from "@/features/settings/settings-sections";
+import { EntryRow } from "@/features/transactions/entry-row";
+import { useSettings } from "@/hooks/use-settings";
+import { getAccountIcon } from "@/lib/account-icons";
+import { useLiveQuery } from "@/lib/live-query";
 import { ROUTES } from "@/routes/route-constants";
-import { formatCurrency } from "@/utils/formatting";
+import { useAuthStore } from "@/store/auth-store";
+import { formatAmount, formatCurrency, formatDate } from "@/utils/formatting";
 
 export function DashboardPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
-  const dashboard = useLiveQuery(() => dashboardRepository.getSnapshot(), []);
-  const settings = useLiveQuery(() => settingsRepository.getSettings(), []);
-  const selectedCurrencyCode = settings?.currencyCode ?? "XAF";
+  const settings = useSettings();
+  const profile = useAuthStore((state) => state.profile);
+  const snapshot = useLiveQuery(() => dashboardRepository.getSnapshot(), [settings?.userId]);
+  const month = useMemo(() => formatDate(new Date(), { month: "long", year: "numeric" }), [t]);
 
-  const hasTransactions = (dashboard?.recentTransactions.length ?? 0) > 0;
+  if (!settings || !snapshot) return <DashboardSkeleton label={t("loading")} />;
+
+  const name = (settings.displayName || profile?.name || "").trim();
+  const firstName = name.split(/\s+/)[0];
+  const money = (value: number) => formatCurrency(value, settings.currencyCode);
+  const leftThisMonth = snapshot.receivedThisMonth - snapshot.spentThisMonth;
 
   return (
-    <PageShell
-      title="Dashboard"
-      description="See your current balance, quick totals, accounts, and the latest activity."
-      action={
-        <Button onClick={() => navigate(ROUTES.addTransaction)}>
-          <Plus className="size-4" />
-          Add transaction
-        </Button>
-      }
-    >
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Current balance"
-          value={formatCurrency(dashboard?.currentBalance ?? 0, selectedCurrencyCode)}
-          icon={CreditCard}
-          trendLabel="Across all active accounts"
-        />
-        <MetricCard
-          label="Total income"
-          value={formatCurrency(dashboard?.totalIncome ?? 0, selectedCurrencyCode)}
-          icon={TrendingUp}
-          tone="secondary"
-          trendLabel="Income ledger total"
-        />
-        <MetricCard
-          label="Total expenses"
-          value={formatCurrency(dashboard?.totalExpenses ?? 0, selectedCurrencyCode)}
-          icon={TrendingDown}
-          tone="accent"
-          trendLabel="Expense ledger total"
-        />
-        <MetricCard
-          label="Today's spending"
-          value={formatCurrency(dashboard?.todaySpending ?? 0, selectedCurrencyCode)}
-          icon={ReceiptText}
-          tone="accent"
-        />
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <section
+        data-tour="balance"
+        className="rounded-3xl bg-gradient-to-br from-[#08867f] to-[#0a736d] p-5 text-white shadow-card"
+      >
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <h1 className="break-words text-lg font-semibold leading-snug text-white">
+              {firstName ? t("dashboardGreeting", { name: firstName }) : t("greetingNoName")}
+            </h1>
+            <p className="text-xs text-white/85 first-letter:uppercase">{month}</p>
+          </div>
+          <Link
+            to={ROUTES.chat}
+            aria-label={t("assistant")}
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
+          >
+            <Sparkles className="size-[1.125rem]" />
+          </Link>
+          <Link
+            to={settingsPath("profile")}
+            aria-label={t("profile")}
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-base font-semibold uppercase hover:bg-white/25"
+          >
+            {firstName?.[0] ?? "M"}
+          </Link>
+        </div>
+
+        <p className="mt-5 text-sm text-white/90">{t("currentBalance")}</p>
+        <p className="mt-0.5 break-words text-3xl font-semibold tabular-nums">{money(snapshot.currentBalance)}</p>
+        <p className="mt-1 text-xs text-white/85">{t("includesOpeningBalances")}</p>
+
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          {[
+            { label: t("income"), value: snapshot.totalIncome },
+            { label: t("expenses"), value: snapshot.totalExpenses }
+          ].map((item) => (
+            <div key={item.label} className="min-w-0 rounded-2xl bg-white/15 px-3.5 py-3">
+              <p className="text-xs text-white/85">{item.label}</p>
+              <p className="mt-1 break-words text-sm font-semibold tabular-nums">{formatAmount(item.value)}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="grid grid-cols-2 gap-3">
+        <Stat label={t("spentToday")} value={formatAmount(snapshot.spentToday)} />
+        {snapshot.receivedThisMonth > 0 ? (
+          <Stat
+            label={t("leftThisMonth")}
+            value={formatAmount(leftThisMonth)}
+            valueClassName={leftThisMonth < 0 ? "text-danger" : "text-primary"}
+          />
+        ) : (
+          <Stat label={t("spentThisMonth")} value={formatAmount(snapshot.spentThisMonth)} />
+        )}
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1.1fr,0.9fr]">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Quick actions</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            <Button variant="outline" className="justify-between" onClick={() => navigate(ROUTES.transfer)}>
-              Transfer money
-              <ArrowRightLeft className="size-4" />
-            </Button>
-            <Button variant="outline" className="justify-between" onClick={() => navigate(ROUTES.transactions)}>
-              History
-              <ArrowRight className="size-4" />
-            </Button>
-            <Button variant="outline" className="justify-between" onClick={() => navigate(ROUTES.analytics)}>
-              Analytics
-              <ArrowRight className="size-4" />
-            </Button>
-            <Button variant="outline" className="justify-between" onClick={() => navigate(ROUTES.importData)}>
-              Import data
-              <ArrowRight className="size-4" />
-            </Button>
-            <Button variant="outline" className="justify-between" onClick={() => navigate(ROUTES.exportData)}>
-              Export data
-              <ArrowRight className="size-4" />
-            </Button>
-          </CardContent>
-        </Card>
+      <section>
+        <SectionTitle action={<TextLink to={settingsPath("accounts")}>{t("edit")}</TextLink>}>
+          {t("accounts")}
+        </SectionTitle>
+        <RowList>
+          {snapshot.accounts.map((account) => (
+            <Row
+              key={account.id}
+              icon={getAccountIcon(account.type)}
+              title={account.name}
+              value={formatAmount(account.currentBalance)}
+              valueClassName={account.currentBalance < 0 ? "text-danger" : undefined}
+              onClick={() => navigate(`${ROUTES.transactions}?account=${encodeURIComponent(account.id)}`)}
+            />
+          ))}
+        </RowList>
+      </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Account summary</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            {dashboard?.accountSummaries.map((account) => (
-              <div key={account.id} className="flex items-center justify-between rounded-xl border border-border/70 p-4">
-                <div>
-                  <p className="font-semibold">{account.name}</p>
-                  <p className="text-xs text-muted-foreground capitalize">{account.type.replace("_", " ")}</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-semibold">{formatCurrency(account.currentBalance, selectedCurrencyCode)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Opening {formatCurrency(account.openingBalance, selectedCurrencyCode)}
-                  </p>
-                </div>
-              </div>
+      <section>
+        <SectionTitle
+          action={snapshot.recent.length > 0 ? <TextLink to={ROUTES.transactions}>{t("seeAll")}</TextLink> : undefined}
+        >
+          {t("recent")}
+        </SectionTitle>
+        {snapshot.recent.length > 0 ? (
+          <RowList>
+            {snapshot.recent.map((item) => (
+              <EntryRow key={item.id} item={item} showDay />
             ))}
-          </CardContent>
-        </Card>
-      </div>
+          </RowList>
+        ) : (
+          <p className="rounded-xl border border-dashed border-border bg-card/50 px-4 py-5 text-center text-sm text-muted-foreground">
+            {t("recentEmpty")}
+          </p>
+        )}
+      </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <BudgetManager currencyCode={selectedCurrencyCode} />
-        <RecurringManager currencyCode={selectedCurrencyCode} />
-      </div>
+      <BudgetManager compact />
+      <RecurringManager compact />
+    </div>
+  );
+}
 
-      {hasTransactions ? (
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Recent transactions</CardTitle>
-            <Button variant="ghost" onClick={() => navigate(ROUTES.transactions)}>
-              View all
-            </Button>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            {dashboard?.recentTransactions.map((transaction) => (
-              <div key={transaction.id} className="flex flex-col gap-3 rounded-xl border border-border/70 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="font-semibold">{transaction.categoryName}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {transaction.accountName} • {transaction.description || "No note"}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className={`font-semibold ${transaction.type === "income" ? "text-secondary" : "text-accent"}`}>
-                    {transaction.type === "income" ? "+" : "-"}
-                    {formatCurrency(transaction.amount, transaction.accountCurrencyCode)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{transaction.transactionDate.slice(0, 10)}</p>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      ) : (
-        <EmptyState
-          icon={ChartPie}
-          title="Your dashboard is ready for real data"
-          description="Zero balances are shown correctly. Add your first income or expense to get started, or import a CSV to populate history."
-          actionLabel="Add transaction"
-          onAction={() => navigate(ROUTES.addTransaction)}
-        />
-      )}
-    </PageShell>
+function TextLink({ to, children }: { to: string; children: string }) {
+  return (
+    <Link to={to} className="rounded-md px-2 py-1.5 text-sm font-medium text-primary hover:underline">
+      {children}
+    </Link>
+  );
+}
+
+function DashboardSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="grid animate-pulse gap-4">
+      <div className="h-60 rounded-3xl bg-primary/20" />
+      <div className="grid grid-cols-2 gap-3">
+        <div className="h-16 rounded-xl bg-muted" />
+        <div className="h-16 rounded-xl bg-muted" />
+      </div>
+      <div className="h-32 rounded-xl bg-muted" />
+    </div>
   );
 }

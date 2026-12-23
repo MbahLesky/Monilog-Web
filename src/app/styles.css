@@ -14,7 +14,7 @@
   --surface: 0 0% 100%;
   --surface-elevated: 210 40% 99%;
   --surface-tint: 174 45% 94%;
-  --primary: 174 89% 32%;
+  --primary: 177 89% 28%;
   --primary-foreground: 0 0% 100%;
   --secondary: 171 93% 43%;
   --secondary-foreground: 222 84% 5%;
@@ -29,7 +29,7 @@
   --success-foreground: 0 0% 100%;
   --warning: 36 93% 53%;
   --warning-foreground: 23 77% 12%;
-  --danger: 10 71% 59%;
+  --danger: 10 66% 47%;
   --danger-foreground: 0 0% 100%;
   --radius-xl: 1.25rem;
   --radius-lg: 0.95rem;
@@ -38,6 +38,8 @@
 }
 
 .dark {
+  /* Date and time pickers follow the theme too. */
+  color-scheme: dark;
   --background: 222 84% 5%;
   --foreground: 210 40% 98%;
   --card: 222 47% 11%;
@@ -72,7 +74,7 @@
 }
 
 html {
-  font-size: 13px;
+  font-size: 16px;
   scroll-behavior: smooth;
 }
 
@@ -113,6 +115,21 @@ textarea:focus-visible {
   box-shadow:
     0 0 0 2px hsl(var(--ring) / 0.35),
     0 0 0 4px hsl(var(--background));
+}
+
+/* iOS zooms the page when a field's text is smaller than this. */
+@media (max-width: 1023px) {
+  input:not([data-large]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  html {
+    font-size: 15px;
+  }
 }
 
 .page-grid {

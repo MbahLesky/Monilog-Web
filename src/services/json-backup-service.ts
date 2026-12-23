@@ -1,18 +1,21 @@
-import { appDb, getOptionalTable } from "@/db/dexie";
 import { accountsRepository } from "@/db/repositories/accounts-repository";
 import { categoriesRepository } from "@/db/repositories/categories-repository";
 import { settingsRepository } from "@/db/repositories/settings-repository";
-import { syncRepository } from "@/db/repositories/sync-repository";
 import { transactionsRepository } from "@/db/repositories/transactions-repository";
 import { transfersRepository } from "@/db/repositories/transfers-repository";
-import type { Account, Category, TransactionRecord, TransferRecord } from "@/types";
+import { SUPPORTED_CURRENCIES } from "@/lib/constants";
+import { getCurrentUserId } from "@/lib/current-user";
+import type { LedgerRow } from "@/lib/guest-db";
+import { notifyDatabaseChange } from "@/lib/live-query";
+import { uploadLedgerRows } from "@/services/ledger-upload";
+import type { AccountType, ThemeMode } from "@/types";
 import { nowIso } from "@/utils/date-utils";
 
 // The JSON shape mirrors the Flutter app's LedgerBackupService (version 1) so a
 // backup created on either surface restores on the other. The app uses `date`,
 // `note`, and `selectedCurrencyCode`; the web maps those to `transactionDate`,
 // `description`, and `currencyCode`.
-interface BackupPayload {
+export interface BackupPayload {
   version: number;
   createdAt: string;
   settings?: {
@@ -48,8 +51,124 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
+function toMinor(value: unknown) {
+  const amount = Number(value ?? 0);
+  return Number.isFinite(amount) ? Math.round(amount * 100) : 0;
+}
+
+const ACCOUNT_TYPES: AccountType[] = ["cash", "bank", "mobile_money", "credit", "savings", "other"];
+const THEME_MODES: ThemeMode[] = ["light", "dark", "system"];
+
+/** The app writes "ThemeMode.dark" and "20:0"; the web writes "dark" and "20:00". */
+export function readBackupSettings(settings: NonNullable<BackupPayload["settings"]>) {
+  const theme = asString(settings.themeMode).split(".").pop();
+  const time = /^(\d{1,2}):(\d{1,2})$/.exec(asString(settings.dailyReminderTime));
+  const currency = asString(settings.selectedCurrencyCode);
+  const language = settings.selectedLanguage;
+  return {
+    displayName: asString(settings.displayName).trim() || undefined,
+    currencyCode: SUPPORTED_CURRENCIES.some((item) => item.code === currency) ? currency : undefined,
+    language: language === "en" || language === "fr" ? language : undefined,
+    themeMode: THEME_MODES.find((mode) => mode === theme),
+    reminderEnabled: settings.dailyReminderEnabled === true,
+    reminderTime: time ? `${time[1].padStart(2, "0")}:${time[2].padStart(2, "0")}` : "20:00"
+  } as const;
+}
+
+type BackupRows = Record<"accounts" | "categories" | "transactions" | "transfers", LedgerRow[]>;
+
+/**
+ * Turns a backup into ledger rows. Records may point to accounts or categories
+ * that were deleted before the backup; [known] lists the ids that already exist.
+ */
+export function readBackupRows(
+  payload: BackupPayload,
+  known: { accounts: Set<string>; categories: Set<string> },
+  now = nowIso()
+): BackupRows {
+  const accounts: LedgerRow[] = (payload.accounts ?? []).map((raw) => ({
+    id: asString(raw.id),
+    name: asString(raw.name, "Account"),
+    type: ACCOUNT_TYPES.find((type) => type === raw.type) ?? "other",
+    opening_balance_minor: toMinor(raw.openingBalance),
+    currency_code: "XAF",
+    is_default: Boolean(raw.isDefault),
+    display_order: Number(raw.displayOrder ?? 0),
+    deleted_at: null
+  }));
+  const categories: LedgerRow[] = (payload.categories ?? []).map((raw, index) => ({
+    id: asString(raw.id),
+    name: asString(raw.name, "Category"),
+    type: raw.type === "income" ? "income" : "expense",
+    icon_key: asString(raw.iconKey) || null,
+    color_key: asString(raw.colorKey) || null,
+    is_default: Boolean(raw.isDefault),
+    display_order: index,
+    deleted_at: null
+  }));
+
+  const accountIds = new Set([...known.accounts, ...accounts.map((row) => asString(row.id))]);
+  const categoryIds = new Set([...known.categories, ...categories.map((row) => asString(row.id))]);
+
+  // A record needs its account, so one that is gone comes back as deleted.
+  function accountIdOf(value: unknown) {
+    const id = asString(value);
+    if (id && !accountIds.has(id)) {
+      accountIds.add(id);
+      accounts.push({
+        id,
+        name: "Account",
+        type: "other",
+        opening_balance_minor: 0,
+        currency_code: "XAF",
+        is_default: false,
+        display_order: accounts.length,
+        deleted_at: now
+      });
+    }
+    return id;
+  }
+
+  const transactions: LedgerRow[] = (payload.transactions ?? []).map((raw) => {
+    const categoryId = asString(raw.categoryId);
+    return {
+      id: asString(raw.id),
+      account_id: accountIdOf(raw.accountId),
+      category_id: categoryIds.has(categoryId) ? categoryId : null,
+      type: raw.type === "income" ? "income" : "expense",
+      amount_minor: toMinor(raw.amount),
+      currency_code: "XAF",
+      description: asString(raw.note),
+      affects_account_balance: raw.affectsAccountBalance !== false,
+      transaction_date: asString(raw.date, now),
+      created_at: asString(raw.createdAt, now),
+      deleted_at: null
+    };
+  });
+  const transfers: LedgerRow[] = (payload.transfers ?? []).map((raw) => ({
+    id: asString(raw.id),
+    from_account_id: accountIdOf(raw.fromAccountId),
+    to_account_id: accountIdOf(raw.toAccountId),
+    amount_minor: toMinor(raw.amount),
+    source_fee_minor: toMinor(raw.sourceFee),
+    destination_fee_minor: toMinor(raw.destinationFee),
+    currency_code: "XAF",
+    description: asString(raw.note),
+    transfer_date: asString(raw.date, now),
+    created_at: asString(raw.createdAt, now),
+    deleted_at: null
+  }));
+
+  return {
+    accounts: accounts.filter((row) => row.id),
+    categories: categories.filter((row) => row.id),
+    transactions: transactions.filter((row) => row.id && row.account_id),
+    transfers: transfers.filter((row) => row.id && row.from_account_id && row.to_account_id)
+  };
+}
+
 export const jsonBackupService = {
-  async createBackup(displayName?: string | null) {
+  async createBackup() {
     const [accounts, categories, transactions, transfers, settings, notification] = await Promise.all([
       accountsRepository.listActive(),
       categoriesRepository.listActive(),
@@ -63,7 +182,7 @@ export const jsonBackupService = {
       version: 1,
       createdAt: nowIso(),
       settings: {
-        displayName: displayName ?? "",
+        displayName: settings.displayName,
         selectedLanguage: settings.language,
         selectedCurrencyCode: settings.currencyCode,
         onboardingCompleted: settings.onboardingComplete,
@@ -120,139 +239,43 @@ export const jsonBackupService = {
     downloadJson(`moniilog_backup_${backupTimestamp()}.json`, JSON.stringify(payload, null, 2));
   },
 
-  async restoreBackup(content: string, userId?: string | null) {
-    let payload: BackupPayload;
-    try {
-      payload = JSON.parse(content) as BackupPayload;
-    } catch {
-      throw new Error("Invalid backup JSON format.");
+  /**
+   * Adds the backup's records to what is already here; a record that already
+   * exists is replaced by the one in the backup.
+   */
+  async restoreBackup(content: string) {
+    const payload = JSON.parse(content) as BackupPayload | null;
+    if (!payload || typeof payload.version !== "number" || !Array.isArray(payload.accounts)) {
+      throw new Error("This is not a Moniilog backup.");
     }
 
-    if (!payload || typeof payload.version !== "number") {
-      throw new Error("Unsupported backup format.");
-    }
+    const userId = await getCurrentUserId();
+    if (!userId) throw new Error("Please sign in.");
 
-    const timestamp = nowIso();
-    const owner = userId ?? null;
-
-    const accounts: Account[] = (payload.accounts ?? []).map((raw) => ({
-      id: asString(raw.id),
-      name: asString(raw.name, "Account"),
-      type: (raw.type as Account["type"]) ?? "other",
-      openingBalance: Number(raw.openingBalance ?? 0),
-      isDefault: Boolean(raw.isDefault),
-      displayOrder: Number(raw.displayOrder ?? 0),
-      userId: owner,
-      remoteId: null,
-      syncStatus: "pending",
-      syncError: null,
-      lastSyncedAt: null,
-      createdAt: asString(raw.createdAt, timestamp),
-      updatedAt: timestamp,
-      deletedAt: null
-    }));
-
-    const categories: Category[] = (payload.categories ?? []).map((raw) => ({
-      id: asString(raw.id),
-      name: asString(raw.name, "Category"),
-      type: (raw.type as Category["type"]) ?? "expense",
-      iconKey: (raw.iconKey as string | null | undefined) ?? null,
-      colorKey: (raw.colorKey as string | null | undefined) ?? null,
-      isDefault: Boolean(raw.isDefault),
-      userId: owner,
-      remoteId: null,
-      syncStatus: "pending",
-      syncError: null,
-      lastSyncedAt: null,
-      createdAt: asString(raw.createdAt, timestamp),
-      updatedAt: timestamp,
-      deletedAt: null
-    }));
-
-    const transactions: TransactionRecord[] = (payload.transactions ?? []).map((raw) => ({
-      id: asString(raw.id),
-      accountId: asString(raw.accountId),
-      categoryId: (raw.categoryId as string | null | undefined) ?? null,
-      type: (raw.type as TransactionRecord["type"]) ?? "expense",
-      amount: Number(raw.amount ?? 0),
-      description: asString(raw.note),
-      affectsAccountBalance: raw.affectsAccountBalance === undefined ? true : Boolean(raw.affectsAccountBalance),
-      transactionDate: asString(raw.date, timestamp),
-      userId: owner,
-      remoteId: null,
-      syncStatus: "pending",
-      syncError: null,
-      lastSyncedAt: null,
-      createdAt: asString(raw.createdAt, timestamp),
-      updatedAt: timestamp,
-      deletedAt: null
-    }));
-
-    const transfers: TransferRecord[] = (payload.transfers ?? []).map((raw) => {
-      const sourceFee = Number(raw.sourceFee ?? 0);
-      const destinationFee = Number(raw.destinationFee ?? 0);
-      return {
-        id: asString(raw.id),
-        fromAccountId: asString(raw.fromAccountId),
-        toAccountId: asString(raw.toAccountId),
-        amount: Number(raw.amount ?? 0),
-        fee: sourceFee + destinationFee,
-        sourceFee,
-        destinationFee,
-        description: asString(raw.note),
-        transferDate: asString(raw.date, timestamp),
-        userId: owner,
-        remoteId: null,
-        syncStatus: "pending",
-        syncError: null,
-        lastSyncedAt: null,
-        createdAt: asString(raw.createdAt, timestamp),
-        updatedAt: timestamp,
-        deletedAt: null
-      };
-    });
-
-    const transfersTable = getOptionalTable<TransferRecord>("transfers");
-    const tables = [
-      appDb.accounts,
-      appDb.categories,
-      appDb.transactions,
-      ...(transfersTable ? [transfersTable] : [])
-    ];
-
-    await appDb.transaction("rw", tables, async () => {
-      await appDb.accounts.clear();
-      await appDb.categories.clear();
-      await appDb.transactions.clear();
-      await appDb.accounts.bulkPut(accounts);
-      await appDb.categories.bulkPut(categories);
-      await appDb.transactions.bulkPut(transactions);
-      if (transfersTable) {
-        await transfersTable.clear();
-        await transfersTable.bulkPut(transfers);
-      }
-    });
+    const [accounts, categories] = await Promise.all([
+      accountsRepository.listActive(),
+      categoriesRepository.listActive()
+    ]);
+    await uploadLedgerRows(
+      userId,
+      readBackupRows(payload, {
+        accounts: new Set(accounts.map((account) => account.id)),
+        categories: new Set(categories.map((category) => category.id))
+      })
+    );
 
     if (payload.settings) {
+      const { reminderEnabled, reminderTime, displayName, ...settings } = readBackupSettings(payload.settings);
+      const current = await settingsRepository.getSettings();
+      await settingsRepository.updateNotificationPreferences({ enabled: reminderEnabled, reminderTime });
       await settingsRepository.updateSettings({
-        currencyCode: payload.settings.selectedCurrencyCode ?? undefined,
-        language: (payload.settings.selectedLanguage as "en" | "fr" | undefined) ?? undefined,
-        onboardingComplete: payload.settings.onboardingCompleted ?? true,
-        userId: owner
+        ...settings,
+        displayName: current.displayName || displayName,
+        onboardingComplete: true
       });
-      await settingsRepository.updateNotificationPreferences({
-        enabled: payload.settings.dailyReminderEnabled ?? false,
-        reminderTime: payload.settings.dailyReminderTime ?? "20:00",
-        userId: owner
-      });
+    } else {
+      await settingsRepository.setOnboardingComplete(true);
     }
-
-    // Queue every restored record for the next sync run.
-    await Promise.all([
-      ...accounts.map((record) => syncRepository.enqueue("accounts", record.id, "update")),
-      ...categories.map((record) => syncRepository.enqueue("categories", record.id, "update")),
-      ...transactions.map((record) => syncRepository.enqueue("transactions", record.id, "update")),
-      ...transfers.map((record) => syncRepository.enqueue("transfers", record.id, "update"))
-    ]);
+    notifyDatabaseChange();
   }
 };

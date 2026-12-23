@@ -1,30 +1,43 @@
 import { useEffect, type ReactNode } from "react";
-import { settingsRepository } from "@/db/repositories/settings-repository";
-import { useUiStore } from "@/store/ui-store";
+import { useSettings } from "@/hooks/use-settings";
+import type { ThemeMode } from "@/types";
 
-interface ThemeProviderProps {
-  children: ReactNode;
+const STORAGE_KEY = "moniilog_theme";
+
+function getSavedTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Storage is blocked: follow the device.
+  }
+  return "system";
 }
 
-export function ThemeProvider({ children }: ThemeProviderProps) {
-  const themeMode = useUiStore((state) => state.themeMode);
-  const setThemeMode = useUiStore((state) => state.setThemeMode);
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const settings = useSettings();
+  // The last theme used here avoids a flash while the account loads.
+  const themeMode = settings?.userId ? settings.themeMode : getSavedTheme();
 
   useEffect(() => {
-    void settingsRepository.getSettings().then((settings) => {
-      setThemeMode(settings.themeMode);
-    });
-  }, [setThemeMode]);
+    const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const isDark = themeMode === "dark" || (themeMode === "system" && darkQuery.matches);
+      document.documentElement.classList.toggle("dark", isDark);
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute("content", isDark ? "#020617" : "#F8FAFC");
+    };
 
-  useEffect(() => {
-    const root = document.documentElement;
-    const isDark =
-      themeMode === "dark" ||
-      (themeMode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-
-    root.classList.toggle("dark", isDark);
+    apply();
+    try {
+      localStorage.setItem(STORAGE_KEY, themeMode);
+    } catch {
+      // Not saved: the account's theme is applied again on the next visit.
+    }
+    darkQuery.addEventListener("change", apply);
+    return () => darkQuery.removeEventListener("change", apply);
   }, [themeMode]);
 
   return children;
 }
-

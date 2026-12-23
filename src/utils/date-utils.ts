@@ -26,6 +26,26 @@ export function toDateInputValue(date = new Date()) {
   return format(date, "yyyy-MM-dd");
 }
 
+/**
+ * The calendar day of a stored timestamp. The web saves plain dates, which come
+ * back as midnight UTC; the mobile app saves a moment, which is read locally.
+ */
+export function toLedgerDay(value: string) {
+  if (/^\d{4}-\d{2}-\d{2}([T ]00:00:00(\.0+)?(Z|\+00(:?00)?)?)?$/.test(value)) {
+    return value.slice(0, 10);
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value.slice(0, 10) : toDateInputValue(date);
+}
+
+/** Newest day first, then the latest recorded first within the day. */
+export function newestFirst(
+  a: { day: string; createdAt: string },
+  b: { day: string; createdAt: string }
+) {
+  return b.day.localeCompare(a.day) || b.createdAt.localeCompare(a.createdAt);
+}
+
 export function getRangeBounds(range: "today" | "7d" | "30d" | "month" | "week") {
   const today = new Date();
 

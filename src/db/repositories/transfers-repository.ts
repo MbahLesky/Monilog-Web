@@ -1,11 +1,13 @@
 import { isWithinInterval, parseISO } from "date-fns";
 import { accountsRepository } from "@/db/repositories/accounts-repository";
 import { settingsRepository } from "@/db/repositories/settings-repository";
-import { supabase } from "@/lib/supabase-client";
+import i18n from "@/i18n";
+import { dbFor } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { notifyDatabaseChange } from "@/lib/live-query";
 import type { TransferFilters, TransferListItem, TransferRecord } from "@/types";
-import { getRangeBounds, nowIso } from "@/utils/date-utils";
+import { getRangeBounds, newestFirst, nowIso, toLedgerDay } from "@/utils/date-utils";
+import { formatAmount } from "@/utils/formatting";
 import { createId } from "@/utils/id";
 
 function matchesDateRange(transferDate: string, filters: TransferFilters) {
@@ -43,26 +45,26 @@ interface TransferInput {
 
 async function validateAndNormalize(input: TransferInput, existingTransferId?: string) {
   if (!input.fromAccountId || !input.toAccountId || !input.transferDate) {
-    throw new Error("From account, to account, and date are required.");
+    throw new Error(i18n.t("chooseAccountBeforeSaving"));
   }
 
   if (input.fromAccountId === input.toAccountId) {
-    throw new Error("Choose two different accounts for a transfer.");
+    throw new Error(i18n.t("chooseTwoAccounts"));
   }
 
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
-    throw new Error("Transfer amount must be greater than zero.");
+    throw new Error(i18n.t("enterAmount"));
   }
 
   const sourceFee = Number.isFinite(input.sourceFee) ? Number(input.sourceFee) : 0;
   const destinationFee = Number.isFinite(input.destinationFee) ? Number(input.destinationFee) : 0;
 
   if (sourceFee < 0 || destinationFee < 0) {
-    throw new Error("Transfer fees cannot be negative.");
+    throw new Error(i18n.t("enterValidFees"));
   }
 
   if (destinationFee > input.amount) {
-    throw new Error("Destination fee cannot exceed the transfer amount.");
+    throw new Error(i18n.t("feeTooHigh"));
   }
 
   const [fromAccount, toAccount, balances, existingTransfer] = await Promise.all([
@@ -73,11 +75,11 @@ async function validateAndNormalize(input: TransferInput, existingTransferId?: s
   ]);
 
   if (!fromAccount || fromAccount.deletedAt) {
-    throw new Error("Source account is unavailable.");
+    throw new Error(i18n.t("accountGone"));
   }
 
   if (!toAccount || toAccount.deletedAt) {
-    throw new Error("Destination account is unavailable.");
+    throw new Error(i18n.t("accountGone"));
   }
 
   let sourceBalance = balances.find((item) => item.id === input.fromAccountId)?.currentBalance ?? 0;
@@ -88,9 +90,11 @@ async function validateAndNormalize(input: TransferInput, existingTransferId?: s
   const requiredSource = input.amount + sourceFee;
   if (sourceBalance < requiredSource) {
     throw new Error(
-      `Insufficient funds in ${fromAccount.name}. Available: ${sourceBalance.toFixed(
-        2
-      )}, required (with fee): ${requiredSource.toFixed(2)}.`
+      i18n.t("notEnoughMoney", {
+        account: fromAccount.name,
+        available: formatAmount(sourceBalance),
+        needed: formatAmount(requiredSource)
+      })
     );
   }
 
@@ -100,9 +104,10 @@ async function validateAndNormalize(input: TransferInput, existingTransferId?: s
 export const transfersRepository = {
   async listActive(userIdOverride?: string | null): Promise<TransferRecord[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from("transfers")
       .select("*")
       .eq("user_id", userId)
@@ -114,7 +119,7 @@ export const transfersRepository = {
       return [];
     }
 
-    return (data ?? []).map((tf) => ({
+    const transfers: TransferRecord[] = (data ?? []).map((tf) => ({
       id: tf.id,
       userId: tf.user_id,
       fromAccountId: tf.from_account_id,
@@ -125,7 +130,7 @@ export const transfersRepository = {
       destinationFee: Number(tf.destination_fee_minor || 0) / 100,
       currencyCode: tf.currency_code || "XAF",
       description: tf.description || "",
-      transferDate: tf.transfer_date,
+      transferDate: toLedgerDay(tf.transfer_date),
       createdAt: tf.created_at || nowIso(),
       updatedAt: tf.updated_at || nowIso(),
       deletedAt: tf.deleted_at || null,
@@ -134,6 +139,10 @@ export const transfersRepository = {
       syncError: null,
       lastSyncedAt: nowIso()
     }));
+
+    return transfers.sort((a, b) =>
+      newestFirst({ day: a.transferDate, createdAt: a.createdAt }, { day: b.transferDate, createdAt: b.createdAt })
+    );
   },
 
   async listWithRelations(
@@ -141,7 +150,8 @@ export const transfersRepository = {
     userIdOverride?: string | null
   ): Promise<TransferListItem[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
     const [transfers, accounts, settings] = await Promise.all([
       this.listActive(userId),
@@ -156,8 +166,8 @@ export const transfersRepository = {
 
         return {
           ...transfer,
-          fromAccountName: fromAccount?.name ?? "Unknown Account",
-          toAccountName: toAccount?.name ?? "Unknown Account",
+          fromAccountName: fromAccount?.name ?? i18n.t("deletedAccount"),
+          toAccountName: toAccount?.name ?? i18n.t("deletedAccount"),
           currencyCode: settings.currencyCode,
           fromAccountCurrencyCode: fromAccount?.currencyCode ?? settings.currencyCode,
           toAccountCurrencyCode: toAccount?.currencyCode ?? settings.currencyCode
@@ -186,7 +196,8 @@ export const transfersRepository = {
 
   async createTransfer(input: TransferInput) {
     const userId = await getCurrentUserId(input.userId);
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in to transfer funds.");
     }
 
@@ -194,7 +205,7 @@ export const transfersRepository = {
     const timestamp = nowIso();
     const id = createId("transfer");
 
-    const { error } = await supabase.from("transfers").insert({
+    const { error } = await client.from("transfers").insert({
       id,
       user_id: userId,
       from_account_id: input.fromAccountId,
@@ -238,14 +249,15 @@ export const transfersRepository = {
 
   async updateTransfer(id: string, input: TransferInput) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in.");
     }
 
     const { sourceFee, destinationFee } = await validateAndNormalize(input, id);
     const timestamp = nowIso();
 
-    const { error } = await supabase
+    const { error } = await client
       .from("transfers")
       .update({
         from_account_id: input.fromAccountId,
@@ -270,10 +282,11 @@ export const transfersRepository = {
 
   async softDelete(id: string) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) return;
+    const client = dbFor(userId);
+    if (!userId || !client) return;
 
     const timestamp = nowIso();
-    const { error } = await supabase
+    const { error } = await client
       .from("transfers")
       .update({ deleted_at: timestamp, updated_at: timestamp })
       .eq("id", id)

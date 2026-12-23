@@ -14,10 +14,7 @@ export function BrandLogo({ compact = false, className }: BrandLogoProps) {
         <img src={monilogLogo} alt={`${APP_NAME} logo`} className="h-full w-full object-contain p-1" />
       </div>
       {!compact ? (
-        <div>
-          <p className="text-sm font-semibold text-primary">{APP_NAME}</p>
-          <p className="text-xs text-muted-foreground">Calm personal money tracking</p>
-        </div>
+        <p className="text-sm font-semibold text-primary">{APP_NAME}</p>
       ) : null}
     </div>
   );

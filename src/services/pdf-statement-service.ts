@@ -34,6 +34,7 @@ function truncateText(value: string, maxLen: number): string {
 
 function sanitizePdfText(input: string): string {
   const ascii = input
+    .replace(/[\u00a0\u202f]/g, " ")
     .replace(/•/g, "-")
     .replace(/—/g, "-")
     .replace(/–/g, "-")

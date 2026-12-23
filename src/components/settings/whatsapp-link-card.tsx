@@ -1,19 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Copy, ExternalLink, MessageSquare, RefreshCw, Unlink } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger
-} from "@/components/ui/alert-dialog";
+import { CheckCircle2, Copy, ExternalLink, LoaderCircle } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { env } from "@/lib/env";
 import { buildWhatsAppLinkUrl, formatRemaining } from "@/lib/whatsapp-link";
 import { supabase } from "@/lib/supabase-client";
@@ -35,12 +25,14 @@ function setStorePhoneNumber(phoneNumber: string | null) {
 }
 
 export function WhatsAppLinkCard() {
+  const { t } = useTranslation();
   const userId = useAuthStore((state) => state.user?.id ?? null);
   const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [linkCode, setLinkCode] = useState<LinkCode | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
+  const [isUnlinking, setIsUnlinking] = useState(false);
 
   const refreshStatus = useCallback(async () => {
     if (!supabase || !userId) return null;
@@ -90,17 +82,14 @@ export function WhatsAppLinkCard() {
   useEffect(() => {
     if (phoneNumber && linkCode) {
       setLinkCode(null);
-      toast.success("WhatsApp linked! You can now chat with Moniilog.");
+      toast.success(t("whatsappLinkedToast"));
     }
-  }, [phoneNumber, linkCode]);
+  }, [phoneNumber, linkCode, t]);
 
   const expired = linkCode ? linkCode.expiresAt <= now : false;
 
   async function handleGenerate() {
-    if (!supabase || !userId) {
-      toast.error("Sign in to link WhatsApp.");
-      return;
-    }
+    if (!supabase || !userId) return;
     setBusy(true);
     try {
       const response = await supabase.rpc("create_phone_link_code");
@@ -108,8 +97,8 @@ export function WhatsAppLinkCard() {
       const result = response.data as { code: string; expires_at: string };
       setLinkCode({ code: result.code, expiresAt: new Date(result.expires_at).getTime() });
       setNow(Date.now());
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not generate a link code.");
+    } catch {
+      toast.error(t("saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -123,9 +112,9 @@ export function WhatsAppLinkCard() {
       if (error) throw error;
       setPhoneNumber(null);
       setStorePhoneNumber(null);
-      toast.success("WhatsApp disconnected.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not disconnect WhatsApp.");
+      toast.success(t("whatsappUnlinkedToast"));
+    } catch {
+      toast.error(t("saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -134,110 +123,85 @@ export function WhatsAppLinkCard() {
   async function handleCopy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Copied to clipboard.");
+      toast.success(t("copied"));
     } catch {
-      toast.error("Copy failed. Type the message manually.");
+      toast.error(t("copyFailed"));
     }
   }
 
   const deepLink = linkCode ? buildWhatsAppLinkUrl(env.whatsappBotNumber, linkCode.code) : null;
 
-  return (
-    <Card className="border-primary/20 bg-gradient-to-br from-card to-primary/5">
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <MessageSquare className="size-5" />
-          </div>
-          <div>
-            <CardTitle>WhatsApp Assistant</CardTitle>
-            <CardDescription>
-              Track expenses, income, and check balances on WhatsApp without opening an app.
-            </CardDescription>
-          </div>
+  if (!userId) return <p className="text-sm text-muted-foreground">{t("whatsappNeedsAccount")}</p>;
+
+  if (phoneNumber) {
+    return (
+      <>
+        <p className="flex items-center gap-3 rounded-xl bg-primary/10 p-3.5 text-sm">
+          <CheckCircle2 className="size-5 shrink-0 text-primary" />
+          {t("whatsappConnectedTo", { phone: phoneNumber })}
+        </p>
+        <Button
+          variant="outline"
+          size="lg"
+          className="text-danger"
+          disabled={busy}
+          onClick={() => setIsUnlinking(true)}
+        >
+          {t("whatsappUnlink")}
+        </Button>
+        <ConfirmDialog
+          open={isUnlinking}
+          title={t("whatsappUnlinkQuestion")}
+          body={t("whatsappUnlinkBody")}
+          confirmLabel={t("whatsappUnlink")}
+          onConfirm={() => void handleUnlink()}
+          onClose={() => setIsUnlinking(false)}
+        />
+      </>
+    );
+  }
+
+  if (linkCode && !expired) {
+    return (
+      <>
+        <div className="rounded-xl border border-border/70 bg-card p-5 text-center">
+          <p className="text-sm text-muted-foreground">{t("whatsappSendThis")}</p>
+          <p className="my-2 font-mono text-2xl font-semibold text-primary">LINK {linkCode.code}</p>
+          <p className="text-xs text-muted-foreground">
+            {t("whatsappExpiresIn", { time: formatRemaining(linkCode.expiresAt - now) })}
+          </p>
         </div>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {!userId ? (
-          <p className="text-sm text-muted-foreground">Sign in to link your WhatsApp number.</p>
-        ) : phoneNumber ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400" />
-              <div>
-                <p className="font-semibold text-emerald-700 dark:text-emerald-300">WhatsApp Linked</p>
-                <p className="text-sm text-muted-foreground">Connected to {phoneNumber}</p>
-              </div>
-            </div>
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" disabled={busy}>
-                  <Unlink className="mr-2 size-4" />
-                  Disconnect
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Disconnect WhatsApp?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Messages from {phoneNumber} will no longer be recorded in your ledger. Your existing
-                    transactions stay. You can link again anytime.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void handleUnlink()}>Disconnect</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
-        ) : linkCode && !expired ? (
-          <div className="rounded-xl border border-primary/30 bg-primary/10 p-5 text-center">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Your 6-Digit Linking Code
-            </p>
-            <p className="my-2 font-mono text-3xl font-extrabold tracking-widest text-primary">{linkCode.code}</p>
-            <p className="text-xs text-muted-foreground">
-              Send <span className="font-mono font-semibold text-foreground">LINK {linkCode.code}</span> to the
-              Moniilog WhatsApp bot. Expires in {formatRemaining(linkCode.expiresAt - now)}.
-            </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {deepLink && (
-                <Button asChild>
-                  <a href={deepLink} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink className="mr-2 size-4" />
-                    Open WhatsApp
-                  </a>
-                </Button>
-              )}
-              <Button variant="outline" onClick={() => void handleCopy(`LINK ${linkCode.code}`)}>
-                <Copy className="mr-2 size-4" />
-                Copy message
-              </Button>
-            </div>
-            <p className="mt-3 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-              <RefreshCw className="size-3 animate-spin" />
-              Waiting for WhatsApp…
-            </p>
-          </div>
-        ) : (
-          <div className="grid gap-3">
-            <p className="text-sm text-muted-foreground">
-              {expired
-                ? "That code expired. Generate a new one to continue."
-                : "Generate a code, then send it to the Moniilog WhatsApp bot. This page updates as soon as you're linked."}
-            </p>
-            <Button
-              variant="outline"
-              className="w-fit"
-              onClick={() => void handleGenerate()}
-              disabled={busy || !statusLoaded}
-            >
-              {busy ? "Generating..." : expired ? "Generate new code" : "Generate WhatsApp Link Code"}
-            </Button>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+        {deepLink ? (
+          <Button asChild size="lg">
+            <a href={deepLink} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="size-4" />
+              {t("whatsappOpen")}
+            </a>
+          </Button>
+        ) : null}
+        <Button
+          variant="outline"
+          size="lg"
+          className="text-primary"
+          onClick={() => void handleCopy(`LINK ${linkCode.code}`)}
+        >
+          <Copy className="size-4" />
+          {t("whatsappCopy")}
+        </Button>
+        <p role="status" className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          <LoaderCircle className="size-3 animate-spin" />
+          {t("whatsappWaiting")}
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{t(expired ? "whatsappExpired" : "whatsappIntro")}</p>
+      <Button size="lg" isLoading={busy} disabled={!statusLoaded} onClick={() => void handleGenerate()}>
+        {t("whatsappGetCode")}
+      </Button>
+    </>
   );
 }

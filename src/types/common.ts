@@ -9,7 +9,7 @@ export type AccountType =
   | "cash"
   | "bank"
   | "mobile_money"
-  | "wallet"
+  | "credit"
   | "savings"
   | "other";
 

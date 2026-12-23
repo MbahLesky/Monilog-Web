@@ -1,17 +1,18 @@
 import { useEffect } from "react";
-import { useLiveQuery } from "@/lib/live-query";
 import i18n from "@/i18n";
-import { settingsRepository } from "@/db/repositories/settings-repository";
+import { saveDeviceLanguage } from "@/i18n/device-language";
+import { useSettings } from "@/hooks/use-settings";
 
-// Keeps the active i18n language in sync with AppSettings.language (Dexie).
+// Keeps the active language in step with this person's own choice. Signed out,
+// the settings fall back to the language of the device.
 export function useLanguageSync() {
-  const language = useLiveQuery(
-    () => settingsRepository.getSettings().then((settings) => settings.language),
-    []
-  );
+  const language = useSettings()?.language;
 
   useEffect(() => {
-    if (language && i18n.language !== language) {
+    if (!language) return;
+    document.documentElement.lang = language;
+    saveDeviceLanguage(language);
+    if (i18n.language !== language) {
       void i18n.changeLanguage(language);
     }
   }, [language]);

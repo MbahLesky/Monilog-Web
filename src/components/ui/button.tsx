@@ -5,27 +5,27 @@ import { LoaderCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-all duration-200 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.99] [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 rounded-lg text-center text-sm font-semibold transition-all duration-200 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.99] [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         primary:
-          "bg-primary text-primary-foreground shadow-card hover:-translate-y-0.5 hover:bg-primary/92",
+          "bg-primary text-primary-foreground shadow-card hover:bg-primary/90",
         secondary:
-          "bg-secondary text-secondary-foreground shadow-soft hover:-translate-y-0.5 hover:bg-secondary/92",
-        accent: "bg-accent text-accent-foreground hover:bg-accent/92",
+          "bg-secondary text-secondary-foreground shadow-soft hover:bg-secondary/90",
+        accent: "bg-accent text-accent-foreground hover:bg-accent/90",
         ghost:
-          "bg-transparent text-foreground hover:bg-primary/6 hover:text-primary dark:hover:bg-primary/14",
+          "bg-transparent text-foreground hover:bg-primary/5 hover:text-primary dark:hover:bg-primary/15",
         outline:
           "border border-border bg-card text-foreground hover:border-primary/30 hover:bg-primary/5",
         subtle:
           "bg-surface-tint text-primary hover:bg-primary/10 dark:bg-surface-tint dark:text-primary-foreground"
       },
       size: {
-        default: "h-9 px-3.5 text-xs sm:text-sm",
+        default: "min-h-10 px-3.5 py-1.5",
         sm: "h-8 rounded-md px-2.5 text-xs",
-        lg: "h-10 rounded-lg px-4 text-sm",
-        icon: "h-9 w-9 rounded-full"
+        lg: "min-h-12 rounded-xl px-4 py-2 text-sm",
+        icon: "h-10 w-10 rounded-full"
       }
     },
     defaultVariants: {
@@ -43,19 +43,26 @@ export interface ButtonProps
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, isLoading = false, children, ...props }, ref) => {
-    const Comp = asChild ? Slot : "button";
+  ({ className, variant, size, asChild = false, isLoading = false, disabled, children, ...props }, ref) => {
+    // The child, such as a link, draws the button and must stay alone in it.
+    if (asChild) {
+      return (
+        <Slot className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props}>
+          {children}
+        </Slot>
+      );
+    }
 
     return (
-      <Comp
+      <button
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
-        disabled={props.disabled || isLoading}
+        disabled={disabled || isLoading}
         {...props}
       >
         {isLoading ? <LoaderCircle className="animate-spin" /> : null}
         {children}
-      </Comp>
+      </button>
     );
   }
 );

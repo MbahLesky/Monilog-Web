@@ -1,50 +1,53 @@
-import { isSameDay, parseISO } from "date-fns";
 import { accountsRepository } from "@/db/repositories/accounts-repository";
-import { transactionsRepository } from "@/db/repositories/transactions-repository";
-import { transfersRepository } from "@/db/repositories/transfers-repository";
+import { historyRepository } from "@/db/repositories/history-repository";
+import type { AccountBalanceSnapshot, LedgerHistoryItem } from "@/types";
+import { toDateInputValue } from "@/utils/date-utils";
+
+const RECENT_COUNT = 5;
 
 export interface DashboardSnapshot {
   currentBalance: number;
   totalIncome: number;
   totalExpenses: number;
-  todaySpending: number;
-  accountSummaries: Awaited<ReturnType<typeof accountsRepository.listWithBalances>>;
-  recentTransactions: Awaited<ReturnType<typeof transactionsRepository.listWithRelations>>;
+  spentToday: number;
+  receivedThisMonth: number;
+  spentThisMonth: number;
+  accounts: AccountBalanceSnapshot[];
+  recent: LedgerHistoryItem[];
+}
+
+/** Moving money costs nothing but its fee. */
+function costOf(item: LedgerHistoryItem) {
+  return item.type === "expense" ? item.amount : item.sourceFee + item.destinationFee;
+}
+
+function sum(items: LedgerHistoryItem[], valueOf: (item: LedgerHistoryItem) => number) {
+  return items.reduce((total, item) => total + valueOf(item), 0);
 }
 
 export const dashboardRepository = {
   async getSnapshot(): Promise<DashboardSnapshot> {
-    const [accountSummaries, recentTransactions, activeTransfers] = await Promise.all([
+    const [accounts, history] = await Promise.all([
       accountsRepository.listWithBalances(),
-      transactionsRepository.listWithRelations(),
-      transfersRepository.listActive()
+      historyRepository.listAll()
     ]);
 
-    const currentBalance = accountSummaries.reduce((sum, account) => sum + account.currentBalance, 0);
-    const totalIncome = recentTransactions
-      .filter((transaction) => transaction.type === "income")
-      .reduce((sum, transaction) => sum + transaction.amount, 0);
-    const totalExpenses = recentTransactions
-      .filter((transaction) => transaction.type === "expense")
-      .reduce((sum, transaction) => sum + transaction.amount, 0) +
-      activeTransfers.reduce((sum, transfer) => sum + transfer.fee, 0);
-    const todaySpending = recentTransactions
-      .filter(
-        (transaction) =>
-          transaction.type === "expense" && isSameDay(parseISO(transaction.transactionDate), new Date())
-      )
-      .reduce((sum, transaction) => sum + transaction.amount, 0) +
-      activeTransfers
-        .filter((transfer) => isSameDay(parseISO(transfer.transferDate), new Date()))
-        .reduce((sum, transfer) => sum + transfer.fee, 0);
+    const today = toDateInputValue();
+    const thisMonth = history.filter((item) => item.day.startsWith(today.slice(0, 7)));
+    const incomeOf = (item: LedgerHistoryItem) => (item.type === "income" ? item.amount : 0);
 
     return {
-      currentBalance,
-      totalIncome,
-      totalExpenses,
-      todaySpending,
-      accountSummaries,
-      recentTransactions: recentTransactions.slice(0, 6)
+      currentBalance: accounts.reduce((total, account) => total + account.currentBalance, 0),
+      totalIncome: sum(history, incomeOf),
+      totalExpenses: sum(history, costOf),
+      spentToday: sum(
+        history.filter((item) => item.day === today),
+        costOf
+      ),
+      receivedThisMonth: sum(thisMonth, incomeOf),
+      spentThisMonth: sum(thisMonth, costOf),
+      accounts,
+      recent: history.slice(0, RECENT_COUNT)
     };
   }
 };

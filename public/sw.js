@@ -1,5 +1,5 @@
 // Bumped whenever APP_SHELL changes, so the activate handler evicts the old cache.
-const CACHE_NAME = "monilog-shell-v2";
+const CACHE_NAME = "monilog-shell-v3";
 const APP_SHELL = [
   "/",
   "/index.html",

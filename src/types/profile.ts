@@ -4,7 +4,6 @@ export interface Profile {
   email?: string | null;
   phoneNumber?: string | null;
   avatarUrl?: string | null;
-  onboardingCompleted: boolean;
   preferredCurrency?: string | null;
   createdAt: string;
   updatedAt: string;

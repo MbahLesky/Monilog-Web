@@ -13,6 +13,15 @@ export const notificationService = {
     }
 
     return Notification.requestPermission();
+  },
+
+  show(title: string) {
+    if (this.getPermissionState() !== "granted") return;
+    try {
+      new Notification(title, { icon: "/icons/monilog-white.png" });
+    } catch {
+      // Android only allows this from a service worker; the in-app message is enough.
+    }
   }
 };
 

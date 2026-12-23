@@ -1,8 +1,10 @@
-import { DEFAULT_CURRENCY, DEFAULT_LANGUAGE, NOTIFICATION_PREFERENCES_ID, SETTINGS_ROW_ID } from "@/lib/constants";
-import { supabase } from "@/lib/supabase-client";
+import { DEFAULT_CURRENCY, NOTIFICATION_PREFERENCES_ID, SETTINGS_ROW_ID } from "@/lib/constants";
+import { dbFor } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { notifyDatabaseChange } from "@/lib/live-query";
 import type { AppLanguage, AppSettings, NotificationPreference, ThemeMode } from "@/types";
+import { getDeviceLanguage } from "@/i18n/device-language";
+import { GUEST_USER_ID } from "@/lib/guest-db";
 import { nowIso } from "@/utils/date-utils";
 
 export const settingsRepository = {
@@ -10,14 +12,18 @@ export const settingsRepository = {
 
   async getSettings(userIdOverride?: string | null): Promise<AppSettings> {
     const userId = await getCurrentUserId(userIdOverride);
+    const client = dbFor(userId);
     const timestamp = nowIso();
 
     const fallback: AppSettings = {
       id: SETTINGS_ROW_ID,
+      displayName: "",
       currencyCode: DEFAULT_CURRENCY,
-      language: DEFAULT_LANGUAGE,
-      themeMode: "dark",
-      onboardingComplete: true,
+      language: getDeviceLanguage(),
+      themeMode: "system",
+      // A signed-in person whose profile can't be read (offline, for example)
+      // must not be sent through setup again.
+      onboardingComplete: Boolean(userId) && userId !== GUEST_USER_ID,
       tutorialCompletedIds: [],
       userId,
       remoteId: userId,
@@ -28,9 +34,9 @@ export const settingsRepository = {
       updatedAt: timestamp
     };
 
-    if (!userId || !supabase) return fallback;
+    if (!userId || !client) return fallback;
 
-    const { data: profile, error } = await supabase
+    const { data: profile, error } = await client
       .from("profiles")
       .select("*")
       .eq("id", userId)
@@ -49,10 +55,11 @@ export const settingsRepository = {
 
     return {
       id: SETTINGS_ROW_ID,
+      displayName: profile.display_name || "",
       currencyCode: profile.preferred_currency || DEFAULT_CURRENCY,
-      language: (profile.preferred_language as AppLanguage) || DEFAULT_LANGUAGE,
-      themeMode: (profile.theme_mode as ThemeMode) || "dark",
-      onboardingComplete: profile.onboarding_completed ?? true,
+      language: (profile.preferred_language as AppLanguage) || getDeviceLanguage(),
+      themeMode: (profile.theme_mode as ThemeMode) || "system",
+      onboardingComplete: profile.onboarding_completed ?? false,
       tutorialCompletedIds: tutorialIds,
       userId,
       remoteId: userId,
@@ -72,16 +79,18 @@ export const settingsRepository = {
     updates: Partial<
       Pick<
         AppSettings,
-        "currencyCode" | "language" | "themeMode" | "onboardingComplete" | "tutorialCompletedIds" | "userId"
+        "displayName" | "currencyCode" | "language" | "themeMode" | "onboardingComplete" | "tutorialCompletedIds" | "userId"
       >
     >
   ) {
     const userId = await getCurrentUserId(updates.userId);
-    if (!userId || !supabase) return this.getSettings();
+    const client = dbFor(userId);
+    if (!userId || !client) return this.getSettings();
 
     const timestamp = nowIso();
     const profilePayload: Record<string, unknown> = { updated_at: timestamp };
 
+    if (updates.displayName !== undefined) profilePayload.display_name = updates.displayName.trim();
     if (updates.currencyCode !== undefined) profilePayload.preferred_currency = updates.currencyCode;
     if (updates.language !== undefined) profilePayload.preferred_language = updates.language;
     if (updates.themeMode !== undefined) profilePayload.theme_mode = updates.themeMode;
@@ -90,9 +99,13 @@ export const settingsRepository = {
       profilePayload.tutorial_completed_ids = updates.tutorialCompletedIds.join(",");
     }
 
-    const { error } = await supabase.from("profiles").update(profilePayload).eq("id", userId);
+    const { error } =
+      userId === GUEST_USER_ID
+        ? await client.from("profiles").upsert({ id: userId, ...profilePayload })
+        : await client.from("profiles").update(profilePayload).eq("id", userId);
     if (error) {
-      console.error("[Direct DB] Failed to update profile in Supabase:", error);
+      console.error("[Direct DB] Failed to update profile:", error);
+      throw error;
     }
 
     notifyDatabaseChange();
@@ -116,10 +129,6 @@ export const settingsRepository = {
   },
 
   async markTutorialComplete(tutorialId: string) {
-    try {
-      localStorage.setItem("moniilog_tour_completed", "true");
-    } catch {}
-
     const current = await this.getSettings();
     if (current.tutorialCompletedIds.includes(tutorialId)) {
       return current;
@@ -128,13 +137,6 @@ export const settingsRepository = {
     return this.updateSettings({
       tutorialCompletedIds: [...current.tutorialCompletedIds, tutorialId]
     });
-  },
-
-  async resetTutorials() {
-    try {
-      localStorage.removeItem("moniilog_tour_completed");
-    } catch {}
-    return this.updateSettings({ tutorialCompletedIds: [] });
   },
 
   async getNotificationPreferences(): Promise<NotificationPreference> {

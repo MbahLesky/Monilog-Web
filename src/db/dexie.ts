@@ -58,7 +58,7 @@ export class FinanceLedgerDatabase extends Dexie {
     // v3 aligns the web data model with the Flutter app (source of truth):
     // account.openingBalance, category.isDefault, transaction.description +
     // affectsAccountBalance, transfer source/destination fees, and settings
-    // language + tutorial state. See src/db/seed/default-records.ts.
+    // language + tutorial state.
     this.version(3)
       .stores({
         accounts: "id, userId, name, type, syncStatus, updatedAt, deletedAt, displayOrder",
