@@ -94,7 +94,7 @@ export function AnalyticsPage() {
         </Button>
       }
     >
-      <div data-tour="analytics">
+      <div data-tour="analytics" className="lg:max-w-md">
         <Segmented
           label={t("analytics")}
           value={period}
@@ -129,32 +129,34 @@ export function AnalyticsPage() {
             {t("analyticsEmpty")}
           </p>
         ) : (
-          <>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
             <Summary report={report} money={money} />
 
-            {report.categories.length > 0 ? (
-              <section>
-                <SectionTitle>{t("whereItWent")}</SectionTitle>
-                <RowList>
-                  {report.categories.slice(0, showsAll ? undefined : SHOWN_CATEGORIES).map((category) => (
-                    <CategoryRow
-                      key={category.name}
-                      category={category}
-                      name={nameOf(category)}
-                      onClick={() => setOpenCategory(category.name)}
-                    />
-                  ))}
-                </RowList>
-                {report.categories.length > SHOWN_CATEGORIES ? (
-                  <Button variant="ghost" className="mt-1 w-full text-primary" onClick={() => setShowsAll(!showsAll)}>
-                    {t(showsAll ? "showLess" : "showAll")}
-                  </Button>
-                ) : null}
-              </section>
-            ) : null}
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 empty:hidden">
+              {report.categories.length > 0 ? (
+                <section>
+                  <SectionTitle>{t("whereItWent")}</SectionTitle>
+                  <RowList>
+                    {report.categories.slice(0, showsAll ? undefined : SHOWN_CATEGORIES).map((category) => (
+                      <CategoryRow
+                        key={category.name}
+                        category={category}
+                        name={nameOf(category)}
+                        onClick={() => setOpenCategory(category.name)}
+                      />
+                    ))}
+                  </RowList>
+                  {report.categories.length > SHOWN_CATEGORIES ? (
+                    <Button variant="ghost" className="mt-1 w-full text-primary" onClick={() => setShowsAll(!showsAll)}>
+                      {t(showsAll ? "showLess" : "showAll")}
+                    </Button>
+                  ) : null}
+                </section>
+              ) : null}
 
-            <Insight report={report} nameOf={nameOf} />
-          </>
+              <Insight report={report} nameOf={nameOf} />
+            </div>
+          </div>
         )
       ) : (
         <div role="status" aria-label={t("loading")} className="h-64 animate-pulse rounded-xl bg-muted" />
@@ -233,7 +235,7 @@ function Summary({ report, money }: { report: SpendingReport; money: (value: num
   }
 
   return (
-    <section className="rounded-xl border border-border/70 bg-card p-3.5">
+    <section className="rounded-xl border border-border/70 bg-card p-3.5 lg:p-5">
       <p className="text-xs text-muted-foreground">{title}</p>
       <p className="mt-0.5 break-words text-2xl font-semibold tabular-nums">{money(report.spent)}</p>
       {canCompare(report) ? (

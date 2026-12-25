@@ -52,7 +52,7 @@ export function ChatAssistantPage() {
   ];
 
   return (
-    <PageShell title={t("assistant")} onBack={() => navigate(ROUTES.dashboard)}>
+    <PageShell title={t("assistant")} onBack={() => navigate(ROUTES.dashboard)} className="lg:mx-auto lg:w-full lg:max-w-3xl">
       <div role="log" className="grid min-h-[45vh] content-start gap-2.5">
         <Bubble>{t("chatHelp")}</Bubble>
         {messages.map((message) => (

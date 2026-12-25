@@ -18,7 +18,7 @@ export function BarChart({ title, bars, labelOf }: BarChartProps) {
     <div
       role="img"
       aria-label={`${title}: ${bars.map((bar) => `${labelOf(bar)} ${formatAmount(bar.total)}`).join(", ")}`}
-      className="flex h-28 items-stretch gap-1.5"
+      className="flex h-28 items-stretch gap-1.5 lg:h-72 lg:gap-3"
     >
       {bars.map((bar) => (
         <div

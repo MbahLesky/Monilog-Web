@@ -28,11 +28,13 @@ interface RowProps {
   onClick?: () => void;
   /** Shows an arrow: the row opens something. */
   opens?: boolean;
+  /** The row whose page is showing beside the list. */
+  isActive?: boolean;
   /** Control at the end of the row, such as a switch. */
   children?: ReactNode;
 }
 
-export function Row({ icon, title, subtitle, value, valueClassName, onClick, opens, children }: RowProps) {
+export function Row({ icon, title, subtitle, value, valueClassName, onClick, opens, isActive, children }: RowProps) {
   const content = (
     <>
       {icon ? <RowIcon icon={icon} /> : null}
@@ -54,7 +56,12 @@ export function Row({ icon, title, subtitle, value, valueClassName, onClick, ope
 
   const className = "flex min-h-12 w-full items-center gap-3 py-2 text-left";
   return onClick ? (
-    <button type="button" onClick={onClick} className={cn(className, "transition-colors hover:text-primary")}>
+    <button
+      type="button"
+      aria-current={isActive || undefined}
+      onClick={onClick}
+      className={cn(className, "transition-colors hover:text-primary", isActive && "font-medium text-primary")}
+    >
       {content}
     </button>
   ) : (
