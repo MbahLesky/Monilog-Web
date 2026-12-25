@@ -1,162 +1,116 @@
-import { ArrowRightLeft, Bot, Download, LayoutDashboard, LineChart, Plus, ReceiptText, Settings2 } from "lucide-react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { ChartNoAxesColumn, House, Plus, ReceiptText, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Link, NavLink, Outlet } from "react-router-dom";
+import { GuestRecordsDialog } from "@/components/layout/guest-records-dialog";
 import { BrandLogo } from "@/components/navigation/brand-logo";
 import { Button } from "@/components/ui/button";
 import { AppTour } from "@/features/tutorials/app-tour";
+import { useDailyReminder } from "@/hooks/use-daily-reminder";
+import { useNetworkStatus } from "@/hooks/use-network-status";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/routes/route-constants";
+import { useAuthStore } from "@/store/auth-store";
 
-// Mirrors the Flutter app's bottom navigation: Dashboard · History · Add (center)
-// · Analytics · Settings. Transfers are reached from the Add screen and the sidebar.
-const navigationItems = [
-  {
-    tKey: "nav.dashboard",
-    icon: LayoutDashboard,
-    to: ROUTES.dashboard
-  },
-  {
-    tKey: "nav.transactions",
-    icon: ReceiptText,
-    to: ROUTES.transactions
-  },
-  {
-    tKey: "nav.add",
-    icon: Plus,
-    to: ROUTES.addTransaction
-  },
-  {
-    tKey: "nav.analytics",
-    icon: LineChart,
-    to: ROUTES.analytics
-  },
-  {
-    tKey: "nav.chat",
-    label: "Assistant",
-    icon: Bot,
-    to: ROUTES.chat
-  },
-  {
-    tKey: "nav.settings",
-    icon: Settings2,
-    to: ROUTES.settings
-  }
+// The same five places as the mobile app, with Add in the middle.
+const PAGES = [
+  { label: "navHome", icon: House, to: ROUTES.dashboard },
+  { label: "history", icon: ReceiptText, to: ROUTES.transactions },
+  { label: "analytics", icon: ChartNoAxesColumn, to: ROUTES.analytics },
+  { label: "settings", icon: Settings, to: ROUTES.settings }
 ];
 
 export function AppShell() {
-  const navigate = useNavigate();
-  const location = useLocation();
   const { t } = useTranslation();
+  const isOnline = useNetworkStatus();
+  const isGuest = useAuthStore((state) => state.isGuest);
+  useDailyReminder();
 
   return (
-    <div className="min-h-screen pb-20 lg:pb-0">
+    <div className="min-h-dvh lg:flex">
       <AppTour />
-      <div className="mx-auto flex min-h-screen max-w-[1480px]">
-        <aside className="hidden w-60 shrink-0 border-r border-border/70 bg-card/75 px-4 py-4 backdrop-blur lg:flex lg:flex-col">
-          <BrandLogo />
-          <div className="mt-5 rounded-xl bg-brand-gradient p-3.5 text-primary-foreground shadow-card">
-            <p className="text-[11px] font-medium text-primary-foreground/80">Fast capture</p>
-            <h2 className="mt-1 text-base font-bold leading-snug">Track what changed, even offline.</h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-primary-foreground/85">
-              Local-first entries keep your ledger useful in weak connectivity and ready to sync later.
-            </p>
-          </div>
-          <nav className="mt-5 grid gap-1.5">
-            {navigationItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all",
-                    isActive
-                      ? "bg-primary text-primary-foreground shadow-card"
-                      : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
-                  )
-                }
-              >
-                <item.icon className="size-4" />
-                {t(item.tKey)}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="mt-auto grid gap-2 pt-4">
-            <Button
-              className="w-full"
-              onClick={() => navigate(ROUTES.addTransaction, { state: { backgroundLocation: location } })}
-            >
-              <Plus className="size-4" />
-              {t("nav.addTransaction")}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={() => navigate(ROUTES.transfer)}
-            >
-              <ArrowRightLeft className="size-3.5" />
-              {t("nav.transferMoney")}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full"
-              onClick={() => navigate(ROUTES.exportData)}
-            >
-              <Download className="size-3.5" />
-              {t("nav.exportData")}
-            </Button>
-          </div>
-        </aside>
+      <GuestRecordsDialog />
 
-        <main className="flex-1 min-w-0">
-          <header className="sticky top-0 z-30 border-b border-border/70 bg-background/85 backdrop-blur">
-            <div className="container flex h-14 items-center justify-between gap-4">
-              <BrandLogo compact />
-              <div className="hidden items-center gap-2.5 sm:flex">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => navigate(ROUTES.importData)}
-                >
-                  {t("nav.import")}
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => navigate(ROUTES.addTransaction, { state: { backgroundLocation: location } })}
-                >
-                  <Plus className="size-4" />
-                  {t("nav.addTransaction")}
-                </Button>
-              </div>
-            </div>
-          </header>
-
-          <div className="container py-5 lg:py-6">
-            <Outlet />
-          </div>
-        </main>
-      </div>
-
-      <nav className="fixed inset-x-4 bottom-4 z-40 rounded-2xl border border-border/80 bg-card/95 p-2 shadow-card backdrop-blur lg:hidden">
-        <div className="grid grid-cols-5 gap-2">
-          {navigationItems.map((item) => (
+      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-6 border-r border-border/70 bg-card/75 px-4 py-5 lg:flex">
+        <BrandLogo />
+        <Button asChild size="lg">
+          <Link to={ROUTES.addTransaction} data-tour="add">
+            <Plus className="size-5" />
+            {t("navAdd")}
+          </Link>
+        </Button>
+        <nav className="grid gap-1" aria-label={t("mainMenu")}>
+          {PAGES.map((page) => (
             <NavLink
-              key={item.to}
-              to={item.to}
+              key={page.to}
+              to={page.to}
+              end={page.to === ROUTES.transactions}
               className={({ isActive }) =>
                 cn(
-                  "flex flex-col items-center justify-center gap-1 rounded-xl px-3 py-2 text-[11px] font-semibold transition-colors",
-                  isActive ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+                  isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-primary/5 hover:text-foreground"
                 )
               }
             >
-              <item.icon className="size-4" />
-              {t(item.tKey)}
+              <page.icon className="size-5" />
+              {t(page.label)}
             </NavLink>
           ))}
+        </nav>
+      </aside>
+
+      <main className="min-w-0 flex-1 pb-28 lg:pb-8">
+        {!isOnline && !isGuest ? (
+          <p role="status" className="bg-warning/20 px-5 py-2 text-center text-sm">
+            {t("offlineNotice")}
+          </p>
+        ) : null}
+        <div className="mx-auto w-full max-w-2xl px-5 py-4 lg:py-8">
+          <Outlet />
         </div>
+      </main>
+
+      <nav
+        aria-label={t("mainMenu")}
+        className="fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-3xl border border-border/60 bg-card px-1 pb-1.5 pt-1.5 shadow-card lg:hidden"
+      >
+        {PAGES.slice(0, 2).map((page) => (
+          <BottomLink key={page.to} {...page} />
+        ))}
+        <Link
+          to={ROUTES.addTransaction}
+          data-tour="add"
+          className="flex min-w-0 flex-col items-center gap-0.5 rounded-2xl text-[11px] font-medium text-muted-foreground"
+        >
+          <span className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <Plus className="size-5" />
+          </span>
+          {t("navAdd")}
+        </Link>
+        {PAGES.slice(2).map((page) => (
+          <BottomLink key={page.to} {...page} />
+        ))}
       </nav>
     </div>
+  );
+}
+
+function BottomLink({ label, icon: Icon, to }: (typeof PAGES)[number]) {
+  const { t } = useTranslation();
+  return (
+    <NavLink
+      to={to}
+      end={to === ROUTES.transactions}
+      className={({ isActive }) =>
+        cn(
+          "flex min-w-0 flex-col items-center justify-end gap-1 pb-0.5 text-[11px] font-medium",
+          isActive ? "text-primary [&>span:first-child]:bg-primary/10" : "text-muted-foreground"
+        )
+      }
+    >
+      <span className="flex h-8 w-14 max-w-full items-center justify-center rounded-full">
+        <Icon className="size-5" />
+      </span>
+      <span className="max-w-full truncate max-[359px]:text-[10px] max-[359px]:tracking-tight">{t(label)}</span>
+    </NavLink>
   );
 }

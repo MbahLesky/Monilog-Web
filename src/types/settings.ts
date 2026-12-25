@@ -3,6 +3,7 @@ import type { SyncableEntity, ThemeMode } from "@/types/common";
 export type AppLanguage = "en" | "fr";
 
 export interface AppSettings extends Omit<SyncableEntity, "deletedAt"> {
+  displayName: string;
   currencyCode: string;
   language: AppLanguage;
   themeMode: ThemeMode;

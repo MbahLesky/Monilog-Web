@@ -1,194 +1,92 @@
+import i18n from "@/i18n";
 import { accountsRepository } from "@/db/repositories/accounts-repository";
 import { categoriesRepository } from "@/db/repositories/categories-repository";
 import { dashboardRepository } from "@/db/repositories/dashboard-repository";
 import { settingsRepository } from "@/db/repositories/settings-repository";
 import { transactionsRepository } from "@/db/repositories/transactions-repository";
-import { nowIso } from "@/utils/date-utils";
+import type { LedgerHistoryItem, TransactionType } from "@/types";
+import { toDateInputValue } from "@/utils/date-utils";
 import { formatCurrency } from "@/utils/formatting";
 
-export interface ChatMessage {
-  id: string;
-  sender: "user" | "assistant";
-  text: string;
-  timestamp: string;
-  transactionData?: {
-    type: "expense" | "income";
-    amount: number;
-    categoryName: string;
-    accountName: string;
-    newBalance: number;
-  };
+/** "-2500 taxi", "+50 000 salary" or "2500 lunch": no sign means it was spent. */
+export function parseChatEntry(text: string) {
+  const match = text.trim().match(/^([+-]?)\s*(\d[\d\s.,]*?)\s+([^\d\s].*)$/);
+  if (!match) return null;
+
+  const digits = match[2].replace(/\s/g, "");
+  // One or two digits after the last mark are cents; anything else groups thousands.
+  const [, whole, cents] = digits.match(/^(.*?)(?:[.,](\d{1,2}))?$/) ?? [];
+  const amount = Number(`${whole.replace(/[.,]/g, "")}.${cents ?? 0}`);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+
+  return { type: (match[1] === "+" ? "income" : "expense") as TransactionType, amount, note: match[3].trim() };
+}
+
+function describe(item: LedgerHistoryItem, money: (value: number) => string) {
+  if (item.type === "transfer") {
+    const route = i18n.t("transferFromTo", { from: item.accountName, to: item.toAccountName });
+    return `• ${money(item.amount)} · ${route}`;
+  }
+  const sign = item.type === "income" ? "+" : "-";
+  return `• ${sign}${money(item.amount)} · ${item.categoryName ?? i18n.t("noCategory")} · ${item.accountName}`;
 }
 
 export const inAppChatService = {
-  async processMessage(input: string, userId?: string | null): Promise<ChatMessage> {
+  /** Answers one message, saving a transaction when the message is one. */
+  async reply(input: string): Promise<string> {
     const text = input.trim();
-    const settings = await settingsRepository.getSettings();
-    const currency = settings.currencyCode || "XAF";
-    const timestamp = nowIso();
+    const { currencyCode } = await settingsRepository.getSettings();
+    const money = (value: number) => formatCurrency(value, currencyCode);
 
-    // 1. Balance command
-    if (/^(balance|solde|my balance|current balance)$/i.test(text)) {
-      const snapshot = await dashboardRepository.getSnapshot();
-      return {
-        id: `msg-${Date.now()}`,
-        sender: "assistant",
-        text: `💰 **Your current balance is ${formatCurrency(snapshot.currentBalance, currency)}.**\n\n*Accounts breakdown:*\n` +
-          snapshot.accountSummaries.map(a => `• ${a.name}: ${formatCurrency(a.currentBalance, currency)}`).join("\n"),
-        timestamp
-      };
+    if (/^(balance|my balance|solde|mon solde)$/i.test(text)) {
+      const { currentBalance, accounts } = await dashboardRepository.getSnapshot();
+      return [
+        i18n.t("chatBalance", { amount: money(currentBalance) }),
+        ...accounts.map((account) => `• ${account.name}: ${money(account.currentBalance)}`)
+      ].join("\n");
     }
 
-    // 2. Summary command
-    if (/^(summary|recap|monthly summary|stats)$/i.test(text)) {
-      const snapshot = await dashboardRepository.getSnapshot();
-      const net = snapshot.totalIncome - snapshot.totalExpenses;
-      return {
-        id: `msg-${Date.now()}`,
-        sender: "assistant",
-        text: `📊 **Monthly Summary**\n` +
-          `📈 **Income:** ${formatCurrency(snapshot.totalIncome, currency)}\n` +
-          `📉 **Expenses:** ${formatCurrency(snapshot.totalExpenses, currency)}\n` +
-          `➖ **Net:** ${formatCurrency(net, currency)}\n` +
-          `💰 **Total Balance:** ${formatCurrency(snapshot.currentBalance, currency)}`,
-        timestamp
-      };
-    }
-
-    // 3. Recent command
-    if (/^(recent|history|last transactions|last)$/i.test(text)) {
-      const snapshot = await dashboardRepository.getSnapshot();
-      if (snapshot.recentTransactions.length === 0) {
-        return {
-          id: `msg-${Date.now()}`,
-          sender: "assistant",
-          text: "🧾 You don't have any recent transactions yet.",
-          timestamp
-        };
-      }
-      return {
-        id: `msg-${Date.now()}`,
-        sender: "assistant",
-        text: `🧾 **Last ${Math.min(snapshot.recentTransactions.length, 5)} transactions:**\n` +
-          snapshot.recentTransactions.slice(0, 5).map(t => {
-            const sign = t.type === "expense" ? "-" : "+";
-            return `• ${sign}${formatCurrency(t.amount, currency)} · ${t.categoryName || "General"} · ${t.accountName}`;
-          }).join("\n"),
-        timestamp
-      };
-    }
-
-    // 4. Help command
-    if (/^(help|aide|\?|commands)$/i.test(text)) {
-      return {
-        id: `msg-${Date.now()}`,
-        sender: "assistant",
-        text: `🤖 **Moniilog Conversational Assistant**\n\n` +
-          `You can chat with me just like on WhatsApp to log transactions or query your ledger:\n\n` +
-          `• \`-5000 food\` → Logs an expense of 5,000 for Food\n` +
-          `• \`+50000 salary\` → Logs an income of 50,000\n` +
-          `• \`2500 taxi\` → Logs an expense of 2,500\n` +
-          `• \`balance\` → Shows your total and per-account balance\n` +
-          `• \`recent\` → Lists your last transactions\n` +
-          `• \`summary\` → Shows income, expenses, and net summary`,
-        timestamp
-      };
-    }
-
-    // 5. Parse Transaction (Expense / Income)
-    // Matches patterns:
-    // -5000 food
-    // +50000 salary
-    // 2500 taxi with cash
-    const expenseMatch = text.match(/^[-]?\s*([0-9]+(?:[.,][0-9]{1,2})?)\s+(.+)$/i);
-    const incomeMatch = text.match(/^\+\s*([0-9]+(?:[.,][0-9]{1,2})?)\s+(.+)$/i);
-
-    if (incomeMatch) {
-      const rawAmount = parseFloat(incomeMatch[1].replace(",", "."));
-      const note = incomeMatch[2].trim();
-      return await this._logParsedTransaction({
-        type: "income",
-        amount: rawAmount,
-        note,
-        currency,
-        userId,
-        timestamp
+    if (/^(summary|recap|résumé|resume|ce mois|this month)$/i.test(text)) {
+      const { receivedThisMonth, spentThisMonth, currentBalance } = await dashboardRepository.getSnapshot();
+      return i18n.t("chatSummary", {
+        received: money(receivedThisMonth),
+        spent: money(spentThisMonth),
+        balance: money(currentBalance)
       });
     }
 
-    if (expenseMatch) {
-      const rawAmount = parseFloat(expenseMatch[1].replace(",", "."));
-      const note = expenseMatch[2].trim();
-      return await this._logParsedTransaction({
-        type: "expense",
-        amount: rawAmount,
-        note,
-        currency,
-        userId,
-        timestamp
-      });
+    if (/^(recent|history|last|récent|recent|historique)$/i.test(text)) {
+      const { recent } = await dashboardRepository.getSnapshot();
+      if (recent.length === 0) return i18n.t("recentEmpty");
+      return recent.map((item) => describe(item, money)).join("\n");
     }
 
-    // Fallback friendly reply
-    return {
-      id: `msg-${Date.now()}`,
-      sender: "assistant",
-      text: `👋 I didn't quite catch that. Try sending an expense like **\`-5000 lunch\`**, an income like **\`+50000 salary\`**, or ask for your **\`balance\`**!`,
-      timestamp
-    };
-  },
+    const entry = parseChatEntry(text);
+    if (!entry) return i18n.t("chatHelp");
 
-  async _logParsedTransaction(params: {
-    type: "expense" | "income";
-    amount: number;
-    note: string;
-    currency: string;
-    userId?: string | null;
-    timestamp: string;
-  }): Promise<ChatMessage> {
-    const accounts = await accountsRepository.listActive();
-    const defaultAccount = accounts.find(a => a.isDefault) || accounts[0];
-    const categories = await categoriesRepository.listActive();
-
-    // Match category by keyword
-    let matchedCategory = categories.find(c => 
-      c.type === params.type && params.note.toLowerCase().includes(c.name.toLowerCase())
-    );
-
-    if (!matchedCategory) {
-      matchedCategory = categories.find(c => c.type === params.type);
-    }
+    const [accounts, categories] = await Promise.all([
+      accountsRepository.listActive(),
+      categoriesRepository.listByType(entry.type)
+    ]);
+    const account = accounts[0];
+    if (!account) return i18n.t("chooseAccountBeforeSaving");
+    const note = entry.note.toLowerCase();
+    // A category is only set when the message names it: guessing would skew the reports.
+    const category = categories.find((item) => note.includes(item.name.trim().toLowerCase()));
 
     await transactionsRepository.createTransaction({
-      amount: params.amount,
-      type: params.type,
-      accountId: defaultAccount?.id || "cash",
-      categoryId: matchedCategory?.id || null,
-      description: params.note,
-      affectsAccountBalance: true,
-      transactionDate: params.timestamp,
-      userId: params.userId
+      amount: entry.amount,
+      type: entry.type,
+      accountId: account.id,
+      categoryId: category?.id ?? null,
+      description: entry.note,
+      transactionDate: toDateInputValue()
     });
 
-    const snapshot = await dashboardRepository.getSnapshot();
-    const sign = params.type === "expense" ? "-" : "+";
-    const label = params.type === "expense" ? "Expense logged" : "Income logged";
-
-    return {
-      id: `msg-${Date.now()}`,
-      sender: "assistant",
-      text: `✅ **${label}**\n` +
-        `${sign}${formatCurrency(params.amount, params.currency)} · ${matchedCategory?.name || "General"} · ${defaultAccount?.name || "Cash"}\n` +
-        `📝 *"${params.note}"*\n` +
-        `💰 **New Balance:** ${formatCurrency(snapshot.currentBalance, params.currency)}`,
-      timestamp: params.timestamp,
-      transactionData: {
-        type: params.type,
-        amount: params.amount,
-        categoryName: matchedCategory?.name || "General",
-        accountName: defaultAccount?.name || "Cash",
-        newBalance: snapshot.currentBalance
-      }
-    };
+    const { currentBalance } = await dashboardRepository.getSnapshot();
+    return i18n.t("chatSaved", {
+      entry: `${entry.type === "income" ? "+" : "-"}${money(entry.amount)} · ${category?.name ?? i18n.t("noCategory")} · ${account.name}`,
+      balance: money(currentBalance)
+    });
   }
 };

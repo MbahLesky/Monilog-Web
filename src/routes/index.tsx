@@ -1,4 +1,4 @@
-import { RouterProvider, createBrowserRouter } from "react-router-dom";
+import { Navigate, RouterProvider, createBrowserRouter } from "react-router-dom";
 import { AppShell } from "@/components/layout/app-shell";
 import { AddTransactionPage } from "@/pages/add-transaction-page";
 import { AnalyticsPage } from "@/pages/analytics-page";
@@ -12,10 +12,12 @@ import { OnboardingBalancesPage } from "@/pages/onboarding-balances-page";
 import { OnboardingCurrencyPage } from "@/pages/onboarding-currency-page";
 import { OnboardingImportPage } from "@/pages/onboarding-import-page";
 import { OnboardingReminderPage } from "@/pages/onboarding-reminder-page";
+import { OnboardingNamePage } from "@/pages/onboarding-name-page";
 import { RegisterPage } from "@/pages/register-page";
+import { ResetPasswordPage } from "@/pages/reset-password-page";
 import { SettingsPage } from "@/pages/settings-page";
-import { TransferPage } from "@/pages/transfer-page";
 import { TransactionsPage } from "@/pages/transactions-page";
+import { WelcomePage } from "@/pages/welcome-page";
 import { AuthRoute } from "@/routes/auth-route";
 import { OnboardingRoute } from "@/routes/onboarding-route";
 import { ProtectedRoute } from "@/routes/protected-route";
@@ -37,6 +39,10 @@ const router = createBrowserRouter([
         element: <AuthRoute />,
         children: [
           {
+            path: ROUTES.welcome,
+            element: <WelcomePage />
+          },
+          {
             path: ROUTES.login,
             element: <LoginPage />
           },
@@ -47,8 +53,16 @@ const router = createBrowserRouter([
         ]
       },
       {
+        path: ROUTES.resetPassword,
+        element: <ResetPasswordPage />
+      },
+      {
         element: <OnboardingRoute />,
         children: [
+          {
+            path: ROUTES.onboardingName,
+            element: <OnboardingNamePage />
+          },
           {
             path: ROUTES.onboardingCurrency,
             element: <OnboardingCurrencyPage />
@@ -87,7 +101,7 @@ const router = createBrowserRouter([
               },
               {
                 path: ROUTES.transfer,
-                element: <TransferPage />
+                element: <Navigate to={`${ROUTES.addTransaction}?type=transfer`} replace />
               },
               {
                 path: ROUTES.analytics,

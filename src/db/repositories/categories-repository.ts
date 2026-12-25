@@ -1,5 +1,5 @@
 import { DEFAULT_CATEGORY_SEEDS } from "@/lib/constants";
-import { supabase } from "@/lib/supabase-client";
+import { dbFor } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { notifyDatabaseChange } from "@/lib/live-query";
 import type { Category, TransactionType } from "@/types";
@@ -9,9 +9,10 @@ import { createId } from "@/utils/id";
 export const categoriesRepository = {
   async listActive(userIdOverride?: string | null): Promise<Category[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from("categories")
       .select("*")
       .eq("user_id", userId)
@@ -39,7 +40,7 @@ export const categoriesRepository = {
         updated_at: timestamp
       }));
 
-      await supabase.from("categories").upsert(defaultRows);
+      await client.from("categories").upsert(defaultRows);
 
       return defaultRows.map((r) => ({
         id: r.id,
@@ -107,14 +108,16 @@ export const categoriesRepository = {
     userId?: string | null;
   }) {
     const userId = await getCurrentUserId(input.userId);
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in to add a category.");
     }
 
+    const displayOrder = (await this.listActive(userId)).length;
     const timestamp = nowIso();
     const id = createId("category");
 
-    const { error } = await supabase.from("categories").insert({
+    const { error } = await client.from("categories").insert({
       id,
       user_id: userId,
       name: input.name.trim(),
@@ -122,6 +125,7 @@ export const categoriesRepository = {
       icon_key: input.iconKey ?? null,
       color_key: input.colorKey ?? (input.type === "income" ? "success" : "danger"),
       is_default: false,
+      display_order: displayOrder,
       updated_at: timestamp
     });
 
@@ -139,7 +143,7 @@ export const categoriesRepository = {
       colorKey: input.colorKey ?? (input.type === "income" ? "success" : "danger"),
       iconKey: input.iconKey ?? null,
       isDefault: false,
-      displayOrder: 99,
+      displayOrder,
       userId,
       remoteId: id,
       syncStatus: "synced",
@@ -156,7 +160,8 @@ export const categoriesRepository = {
     updates: Partial<Pick<Category, "name" | "colorKey" | "iconKey" | "userId">>
   ) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in.");
     }
 
@@ -166,7 +171,7 @@ export const categoriesRepository = {
     if (updates.colorKey !== undefined) payload.color_key = updates.colorKey;
     if (updates.iconKey !== undefined) payload.icon_key = updates.iconKey;
 
-    const { error } = await supabase
+    const { error } = await client
       .from("categories")
       .update(payload)
       .eq("id", id)
@@ -182,10 +187,11 @@ export const categoriesRepository = {
 
   async softDelete(id: string) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) return;
+    const client = dbFor(userId);
+    if (!userId || !client) return;
 
     const timestamp = nowIso();
-    const { error } = await supabase
+    const { error } = await client
       .from("categories")
       .update({ deleted_at: timestamp, updated_at: timestamp })
       .eq("id", id)

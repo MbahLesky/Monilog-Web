@@ -1,166 +1,236 @@
-import { useEffect } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
-import { useLiveQuery } from "@/lib/live-query";
+import { useEffect, useRef, useState } from "react";
+import { FileUp, History, Plus, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { accountsRepository } from "@/db/repositories/accounts-repository";
-import { FieldShell } from "@/components/forms/field-shell";
+import { Row, RowIcon, RowList } from "@/components/data-display/row-list";
+import { AmountInput } from "@/components/forms/amount-input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { accountsRepository } from "@/db/repositories/accounts-repository";
+import { useRestoreBackup } from "@/features/import-export/use-restore-backup";
+import { SetupPage } from "@/features/onboarding/setup-page";
+import { useSettings } from "@/hooks/use-settings";
+import { getAccountIcon, guessAccountType } from "@/lib/account-icons";
 import { ANALYTICS_EVENTS } from "@/lib/analytics-events";
 import { ROUTES } from "@/routes/route-constants";
 import { trackEvent } from "@/services/telemetry-service";
-import { useAuthStore } from "@/store/auth-store";
+import type { AccountType } from "@/types";
+import { amountToText, parseAmountText } from "@/utils/amount-input";
+import { getCurrencySymbol } from "@/utils/formatting";
 
-interface BalanceFormValues {
-  rows: Array<{
-    id?: string;
-    name: string;
-    balance: string;
-    isDefault: boolean;
-  }>;
+interface AccountDraft {
+  key: string;
+  /** Missing until the account is saved. */
+  id?: string;
+  name: string;
+  type: AccountType;
+  balance: string;
+  savedBalance: string;
+  canRename: boolean;
+  canRemove: boolean;
+}
+
+// Kept while the person visits the import page and comes back.
+let unsavedDrafts: AccountDraft[] = [];
+
+async function loadDrafts(): Promise<AccountDraft[]> {
+  const accounts = await accountsRepository.listWithBalances();
+  const drafts = accounts.map((account): AccountDraft => {
+    const savedBalance = account.currentBalance === 0 ? "" : amountToText(account.currentBalance);
+    const unsaved = unsavedDrafts.find((draft) => draft.id === account.id);
+    return {
+      key: account.id,
+      id: account.id,
+      name: account.name,
+      type: account.type,
+      balance: unsaved && unsaved.balance !== unsaved.savedBalance ? unsaved.balance : savedBalance,
+      savedBalance,
+      canRename: false,
+      canRemove: !account.isDefault && account.incomeTotal === 0 && account.expenseTotal === 0
+    };
+  });
+
+  const isKnown = (name: string) =>
+    drafts.some((draft) => draft.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const added = unsavedDrafts.filter((draft) => !draft.id && !isKnown(draft.name));
+  if (unsavedDrafts.length === 0 && !drafts.some((draft) => draft.type === "mobile_money")) {
+    added.push({
+      key: "mobile-money",
+      name: "Mobile Money",
+      type: "mobile_money",
+      balance: "",
+      savedBalance: "",
+      canRename: false,
+      canRemove: true
+    });
+  }
+  return [...drafts, ...added];
 }
 
 export function OnboardingBalancesPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
-  const userId = useAuthStore((state) => state.user?.id ?? null);
-  const accounts = useLiveQuery(() => accountsRepository.listActive(), []);
-  const form = useForm<BalanceFormValues>({
-    defaultValues: {
-      rows: []
-    }
-  });
-  const fieldArray = useFieldArray({
-    control: form.control,
-    name: "rows"
+  const settings = useSettings();
+  const symbol = getCurrencySymbol(settings?.currencyCode ?? "");
+  const [drafts, setDrafts] = useState<AccountDraft[] | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const removedIds = useRef<string[]>([]);
+  const nextKey = useRef(0);
+  const { restore, fileInput } = useRestoreBackup(() => {
+    unsavedDrafts = [];
+    navigate(ROUTES.dashboard, { replace: true });
   });
 
   useEffect(() => {
-    if (!accounts) {
-      return;
-    }
+    void loadDrafts().then(setDrafts);
+  }, []);
 
-    const mappedRows = accounts.map((account) => ({
-      id: account.id,
-      name: account.name,
-      balance: account.openingBalance.toString(),
-      isDefault: account.isDefault
-    }));
+  function change(key: string, updates: Partial<AccountDraft>) {
+    setDrafts((current) => current?.map((draft) => (draft.key === key ? { ...draft, ...updates } : draft)) ?? null);
+  }
 
-    mappedRows.push({
-      id: "",
+  function remove(draft: AccountDraft) {
+    if (draft.id) removedIds.current.push(draft.id);
+    setDrafts((current) => current?.filter((item) => item.key !== draft.key) ?? null);
+  }
+
+  function addAccount() {
+    nextKey.current += 1;
+    const draft: AccountDraft = {
+      key: `new-${nextKey.current}`,
       name: "",
-      balance: "0",
-      isDefault: false
-    });
+      type: "other",
+      balance: "",
+      savedBalance: "",
+      canRename: true,
+      canRemove: true
+    };
+    setDrafts((current) => [...(current ?? []), draft]);
+  }
 
-    form.reset({ rows: mappedRows });
-  }, [accounts, form]);
-
-  async function handleContinue(values: BalanceFormValues) {
-    const newRows = values.rows.filter((row) => !row.id && row.name.trim().length > 0);
-    const invalidUnnamedRow = values.rows.find(
-      (row) => !row.id && row.name.trim().length === 0 && Number(row.balance) !== 0
-    );
-
-    if (invalidUnnamedRow) {
-      toast.error("Give each custom account a name before you save it.");
+  async function handleSubmit() {
+    if (!drafts || isSaving) return;
+    if (drafts.some((draft) => !draft.name.trim() && draft.balance)) {
+      toast.error(t("accountNeedsName"));
       return;
     }
 
-    for (const row of newRows) {
-      await accountsRepository.createAccount({
-        name: row.name,
-        type: "other",
-        openingBalance: Number(row.balance || 0),
-        userId
-      });
+    setIsSaving(true);
+    try {
+      for (const id of removedIds.current) await accountsRepository.softDelete(id);
+      removedIds.current = [];
+
+      await accountsRepository.setCurrentBalances(
+        drafts
+          .filter((draft) => draft.id && draft.balance !== draft.savedBalance)
+          .map((draft) => ({ id: draft.id!, balance: parseAmountText(draft.balance) ?? 0 }))
+      );
+
+      const added = drafts.filter((draft) => !draft.id && draft.name.trim());
+      for (const draft of added) {
+        const account = await accountsRepository.createAccount({
+          name: draft.name,
+          type: draft.canRename ? guessAccountType(draft.name) : draft.type,
+          openingBalance: parseAmountText(draft.balance) ?? 0
+        });
+        // A retry after a failure must not add this one twice.
+        change(draft.key, { id: account.id, savedBalance: draft.balance, canRename: false });
+      }
+
+      unsavedDrafts = [];
+      // Counts only: no balance figures leave the device.
+      trackEvent(ANALYTICS_EVENTS.onboardingStepCompleted, { step: "balances", accounts_created: added.length });
+      navigate(ROUTES.onboardingReminder);
+    } catch (error) {
+      console.error("[Setup] Could not save the accounts:", error);
+      toast.error(t("saveFailed"));
+      setIsSaving(false);
     }
-
-    const existingRows = values.rows.filter((row) => row.id);
-    await accountsRepository.saveOpeningBalances(
-      existingRows.map((row) => ({
-        id: row.id!,
-        balance: Number(row.balance || 0)
-      }))
-    );
-
-    toast.success("Starting balances saved.");
-    // Counts only — no balance figures leave the device.
-    trackEvent(ANALYTICS_EVENTS.onboardingStepCompleted, {
-      step: "balances",
-      accounts_created: newRows.length,
-      accounts_updated: existingRows.length
-    });
-    navigate(ROUTES.onboardingReminder);
   }
 
   return (
-    <div className="container py-10">
-      <div className="mx-auto grid max-w-4xl gap-8">
-        <div className="space-y-3">
-          <p className="text-sm font-semibold uppercase tracking-[0.22em] text-secondary">Onboarding</p>
-          <h1 className="text-4xl font-bold">Set Your Starting Balances</h1>
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            Cash and Bank always stay visible. Add custom balance containers like MoMo, Wallet, or Savings if you use them.
-          </p>
-        </div>
-
-        <Card>
-          <CardContent className="grid gap-5 p-6">
-            <form className="grid gap-5" onSubmit={form.handleSubmit(handleContinue)}>
-              {fieldArray.fields.map((field, index) => (
-                <div key={field.id} className="grid gap-4 rounded-xl border border-border/70 p-4 md:grid-cols-[1.4fr,1fr]">
-                  <FieldShell
-                    label={field.isDefault ? "Account" : index === fieldArray.fields.length - 1 ? "Custom account" : "Imported or custom account"}
-                    htmlFor={`rows.${index}.name`}
-                  >
-                    <Input
-                      id={`rows.${index}.name`}
-                      placeholder={field.isDefault ? "" : "e.g. MoMo"}
-                      disabled={field.isDefault}
-                      {...form.register(`rows.${index}.name`)}
-                    />
-                  </FieldShell>
-                  <FieldShell label="Opening balance" htmlFor={`rows.${index}.balance`}>
-                    <Input
-                      id={`rows.${index}.balance`}
-                      type="number"
-                      step="0.01"
-                      {...form.register(`rows.${index}.balance`)}
-                    />
-                  </FieldShell>
-                </div>
-              ))}
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  fieldArray.append({
-                    id: "",
-                    name: "",
-                    balance: "0",
-                    isDefault: false
-                  })
+    <SetupPage
+      step="balances"
+      title={t("setupMoneyTitle")}
+      subtitle={t("setupMoneySubtitle")}
+      onBack={() => navigate(ROUTES.onboardingCurrency)}
+      onSubmit={handleSubmit}
+      footer={
+        <Button type="submit" size="lg" isLoading={isSaving} disabled={!drafts}>
+          {t("continueAction")}
+        </Button>
+      }
+    >
+      <RowList>
+        {(drafts ?? []).map((draft) => (
+          <div key={draft.key} className="flex min-h-14 items-center gap-3 py-2">
+            <span className="contents max-[359px]:hidden">
+              <RowIcon icon={getAccountIcon(draft.type)} />
+            </span>
+            {draft.canRename ? (
+              <Input
+                autoFocus
+                aria-label={t("accountName")}
+                placeholder={t("accountName")}
+                maxLength={40}
+                className="min-w-0 flex-1 px-2.5"
+                value={draft.name}
+                onChange={(event) =>
+                  change(draft.key, { name: event.target.value, type: guessAccountType(event.target.value) })
                 }
+              />
+            ) : (
+              <span className="min-w-0 flex-1 break-words text-sm">{draft.name}</span>
+            )}
+            <div className="relative w-[8.75rem] shrink-0 max-[359px]:w-[7.25rem]">
+              <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-xs text-muted-foreground max-[359px]:hidden">
+                {symbol}
+              </span>
+              <AmountInput
+                aria-label={`${t("balance")}: ${draft.name || t("accountName")}`}
+                allowNegative
+                placeholder="0"
+                className="pl-11 pr-2.5 max-[359px]:pl-2.5 text-right font-semibold"
+                value={draft.balance}
+                onValueChange={(balance) => change(draft.key, { balance })}
+              />
+            </div>
+            {draft.canRemove ? (
+              <button
+                type="button"
+                aria-label={`${t("removeAccount")}: ${draft.name}`}
+                onClick={() => remove(draft)}
+                className="-mr-2 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
               >
-                Add another custom account
-              </Button>
+                <X className="size-4" />
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </RowList>
 
-              <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-                <Button type="button" variant="ghost" onClick={() => navigate(ROUTES.onboardingReminder)}>
-                  Skip for now
-                </Button>
-                <Button type="submit" isLoading={form.formState.isSubmitting}>
-                  Continue
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+      <Button type="button" variant="outline" className="text-primary" onClick={addAccount}>
+        <Plus className="size-4" />
+        {t("addAnotherAccount")}
+      </Button>
+
+      <div className="mt-2">
+        <p className="mb-2 text-xs text-muted-foreground">{t("setupUsedBefore")}</p>
+        <RowList>
+          <Row
+            icon={FileUp}
+            title={t("importRecords")}
+            opens
+            onClick={() => {
+              unsavedDrafts = drafts ?? [];
+              navigate(ROUTES.onboardingImport);
+            }}
+          />
+          <Row icon={History} title={t("restoreFromBackup")} opens onClick={restore} />
+        </RowList>
+        {fileInput}
       </div>
-    </div>
+    </SetupPage>
   );
 }

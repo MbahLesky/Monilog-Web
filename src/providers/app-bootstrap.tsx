@@ -37,7 +37,10 @@ export function AppBootstrap() {
       return;
     }
 
-    const unsubscribe = supabaseAuthService.onAuthStateChange((user) => {
+    const unsubscribe = supabaseAuthService.onAuthStateChange((user, _session, event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        useAuthStore.getState().startPasswordRecovery();
+      }
       void hydrateFromUser(user);
     });
 

@@ -1,17 +1,17 @@
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { PageShell } from "@/components/layout/page-shell";
 import { ImportWorkspace } from "@/features/import-export/import-workspace";
-import { useAuthStore } from "@/store/auth-store";
+import { settingsPath } from "@/features/settings/settings-sections";
+import { ROUTES } from "@/routes/route-constants";
 
 export function ImportPage() {
-  const userId = useAuthStore((state) => state.user?.id ?? null);
+  const { t } = useTranslation();
+  const navigate = useNavigate();
 
   return (
-    <PageShell
-      title="Import data"
-      description="Bring in historical CSV records without silently saving malformed rows."
-    >
-      <ImportWorkspace userId={userId} />
+    <PageShell title={t("importRecords")} onBack={() => navigate(settingsPath("data"))}>
+      <ImportWorkspace continueLabel={t("navHome")} continueTo={ROUTES.dashboard} />
     </PageShell>
   );
 }
-

@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase-client";
+import { dbFor } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { notifyDatabaseChange } from "@/lib/live-query";
 import type { RecurringFrequency, RecurringTransaction, TransactionType } from "@/types";
@@ -18,9 +18,10 @@ function generateUuid(): string {
 export const recurringRepository = {
   async listActive(userIdOverride?: string): Promise<RecurringTransaction[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from("recurring_transactions")
       .select("*")
       .eq("user_id", userId);
@@ -69,7 +70,8 @@ export const recurringRepository = {
     userId?: string | null;
   }): Promise<RecurringTransaction> {
     const userId = await getCurrentUserId(input.userId);
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in to configure recurring rules.");
     }
 
@@ -79,7 +81,7 @@ export const recurringRepository = {
     const nextOccurrence = input.nextOccurrence ?? timestamp;
     const isActive = input.isActive ?? true;
 
-    const { error } = await supabase.from("recurring_transactions").upsert({
+    const { error } = await client.from("recurring_transactions").upsert({
       id: recurringId,
       user_id: userId,
       account_id: input.accountId,
@@ -123,10 +125,11 @@ export const recurringRepository = {
 
   async toggleActive(id: string, isActive: boolean): Promise<void> {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) return;
+    const client = dbFor(userId);
+    if (!userId || !client) return;
 
     const timestamp = nowIso();
-    const { error } = await supabase
+    const { error } = await client
       .from("recurring_transactions")
       .update({ is_active: isActive, updated_at: timestamp })
       .eq("id", id)
@@ -142,9 +145,10 @@ export const recurringRepository = {
 
   async delete(id: string): Promise<void> {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) return;
+    const client = dbFor(userId);
+    if (!userId || !client) return;
 
-    const { error } = await supabase.from("recurring_transactions").delete().eq("id", id).eq("user_id", userId);
+    const { error } = await client.from("recurring_transactions").delete().eq("id", id).eq("user_id", userId);
     if (error) {
       console.error("[Direct DB] Failed to delete recurring transaction:", error);
       throw error;

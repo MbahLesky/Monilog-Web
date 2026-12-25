@@ -10,7 +10,7 @@ interface GoogleAuthButtonProps {
 
 export function GoogleAuthButton({ label, onClick, disabled, isLoading }: GoogleAuthButtonProps) {
   return (
-    <Button type="button" variant="outline" disabled={disabled} isLoading={isLoading} onClick={onClick}>
+    <Button type="button" variant="outline" size="lg" disabled={disabled} isLoading={isLoading} onClick={onClick}>
       {isLoading ? null : <GoogleIcon className="size-4" />}
       {label}
     </Button>

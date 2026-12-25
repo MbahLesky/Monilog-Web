@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase-client";
+import { dbFor } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { notifyDatabaseChange } from "@/lib/live-query";
 import type { Account, AccountBalanceSnapshot, AccountType, TransactionRecord, TransferRecord } from "@/types";
@@ -44,12 +44,18 @@ function calculateBalanceForAccount(
   };
 }
 
+/** The opening balance that makes the account show [wanted] today. */
+export function openingBalanceFor(wanted: number, current: number, opening: number) {
+  return wanted - (current - opening);
+}
+
 export const accountsRepository = {
   async listActive(userIdOverride?: string | null): Promise<Account[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from("accounts")
       .select("*")
       .eq("user_id", userId)
@@ -88,7 +94,7 @@ export const accountsRepository = {
           updated_at: timestamp
         }
       ];
-      await supabase.from("accounts").upsert(defaultRows);
+      await client.from("accounts").upsert(defaultRows);
       return defaultRows.map((r) => ({
         id: r.id,
         userId: r.user_id,
@@ -133,16 +139,17 @@ export const accountsRepository = {
 
   async listWithBalances(userIdOverride?: string | null): Promise<AccountBalanceSnapshot[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
     const [accounts, { data: txns }, { data: transfers }] = await Promise.all([
       this.listActive(userId),
-      supabase
+      client
         .from("transactions")
         .select("*")
         .eq("user_id", userId)
         .is("deleted_at", null),
-      supabase
+      client
         .from("transfers")
         .select("*")
         .eq("user_id", userId)
@@ -208,7 +215,8 @@ export const accountsRepository = {
     userId?: string | null;
   }) {
     const userId = await getCurrentUserId(input.userId);
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in to add an account.");
     }
 
@@ -216,7 +224,7 @@ export const accountsRepository = {
     const timestamp = nowIso();
     const id = createId("account");
 
-    const { error } = await supabase.from("accounts").insert({
+    const { error } = await client.from("accounts").insert({
       id,
       user_id: userId,
       name: input.name.trim(),
@@ -258,7 +266,8 @@ export const accountsRepository = {
     updates: Partial<Pick<Account, "name" | "type" | "openingBalance" | "displayOrder" | "userId">>
   ) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in.");
     }
 
@@ -271,7 +280,7 @@ export const accountsRepository = {
     }
     if (updates.displayOrder !== undefined) payload.display_order = updates.displayOrder;
 
-    const { error } = await supabase
+    const { error } = await client
       .from("accounts")
       .update(payload)
       .eq("id", id)
@@ -287,13 +296,13 @@ export const accountsRepository = {
 
   async saveOpeningBalances(rows: Array<{ id: string; balance: number }>) {
     const userId = await getCurrentUserId();
-    const client = supabase;
+    const client = dbFor(userId);
     if (!userId || !client) {
       throw new Error("Please sign in.");
     }
 
     const timestamp = nowIso();
-    await Promise.all(
+    const results = await Promise.all(
       rows.map((row) =>
         client
           .from("accounts")
@@ -305,16 +314,35 @@ export const accountsRepository = {
           .eq("user_id", userId)
       )
     );
+    const failed = results.find((result) => result.error);
+    if (failed?.error) throw failed.error;
 
     notifyDatabaseChange();
   },
 
+  /** Saves what the person has now, without counting their past records twice. */
+  async setCurrentBalances(rows: Array<{ id: string; balance: number }>) {
+    const accounts = await this.listWithBalances();
+    await this.saveOpeningBalances(
+      rows.map((row) => {
+        const account = accounts.find((item) => item.id === row.id);
+        return {
+          id: row.id,
+          balance: account
+            ? openingBalanceFor(row.balance, account.currentBalance, account.openingBalance)
+            : row.balance
+        };
+      })
+    );
+  },
+
   async softDelete(id: string) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) return;
+    const client = dbFor(userId);
+    if (!userId || !client) return;
 
     const timestamp = nowIso();
-    const { error } = await supabase
+    const { error } = await client
       .from("accounts")
       .update({ deleted_at: timestamp, updated_at: timestamp })
       .eq("id", id)

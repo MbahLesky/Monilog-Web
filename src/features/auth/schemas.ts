@@ -1,32 +1,30 @@
 import { z } from "zod";
 
+// Messages are translation keys: the pages show t(message).
+const email = z.string().trim().min(1, "authEmailRequired").email("authEmailInvalid");
+const newPassword = z.string().min(8, "authPasswordTooShort");
+
+const samePasswords = {
+  path: ["confirmPassword"],
+  message: "authPasswordsDontMatch"
+};
+
 export const loginSchema = z.object({
-  email: z.string().email("Enter a valid email address."),
-  password: z.string().min(1, "Enter your password.")
+  email,
+  password: z.string().min(1, "authPasswordRequired")
 });
 
 export const registerSchema = z
-  .object({
-    fullName: z.string().min(2, "Enter your full name."),
-    email: z.string().email("Enter a valid email address."),
-    password: z.string().min(8, "Password must be at least 8 characters."),
-    confirmPassword: z.string().min(8, "Confirm your password.")
-  })
-  .refine((values) => values.password === values.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "Passwords must match."
-  });
+  .object({ email, password: newPassword, confirmPassword: z.string() })
+  .refine((values) => values.password === values.confirmPassword, samePasswords);
 
-export const phoneOtpRequestSchema = z.object({
-  phone: z.string().min(8, "Enter a valid phone number with country code (e.g. +237670000000).")
-});
+export const forgotPasswordSchema = z.object({ email });
 
-export const phoneOtpVerifySchema = z.object({
-  phone: z.string().min(8, "Enter a valid phone number."),
-  token: z.string().min(6, "Enter the 6-digit OTP code.")
-});
+export const newPasswordSchema = z
+  .object({ password: newPassword, confirmPassword: z.string() })
+  .refine((values) => values.password === values.confirmPassword, samePasswords);
 
 export type LoginFormValues = z.infer<typeof loginSchema>;
 export type RegisterFormValues = z.infer<typeof registerSchema>;
-export type PhoneOtpRequestValues = z.infer<typeof phoneOtpRequestSchema>;
-export type PhoneOtpVerifyValues = z.infer<typeof phoneOtpVerifySchema>;
+export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
+export type NewPasswordFormValues = z.infer<typeof newPasswordSchema>;

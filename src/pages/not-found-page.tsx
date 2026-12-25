@@ -1,19 +1,17 @@
-import { useNavigate } from "react-router-dom";
-import { Compass } from "lucide-react";
-import { EmptyState } from "@/components/data-display/empty-state";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { ROUTES } from "@/routes/route-constants";
 
 export function NotFoundPage() {
-  const navigate = useNavigate();
+  const { t } = useTranslation();
 
   return (
-    <div className="container py-12">
-      <EmptyState
-        icon={Compass}
-        title="That page is not part of this flow"
-        description="The route you opened does not match the current Moniilog web flow. Return to the dashboard or continue with onboarding if your setup is still in progress."
-        actionLabel="Go to dashboard"
-        onAction={() => navigate("/dashboard")}
-      />
-    </div>
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
+      <h1 className="text-xl font-semibold">{t("pageNotFound")}</h1>
+      <Button asChild>
+        <Link to={ROUTES.root}>{t("navHome")}</Link>
+      </Button>
+    </main>
   );
 }

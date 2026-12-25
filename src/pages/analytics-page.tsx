@@ -1,543 +1,362 @@
 import { useMemo, useState } from "react";
-import { useLiveQuery } from "@/lib/live-query";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from "recharts";
-import { EmptyState } from "@/components/data-display/empty-state";
+import { parseISO } from "date-fns";
+import { ArrowRightLeft, Lightbulb, SlidersHorizontal } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { RowIcon, RowList, SectionTitle } from "@/components/data-display/row-list";
+import { DateFields } from "@/components/forms/date-fields";
+import { FieldShell } from "@/components/forms/field-shell";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { BudgetManager } from "@/components/budget/budget-manager";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Segmented } from "@/components/ui/segmented";
 import { accountsRepository } from "@/db/repositories/accounts-repository";
-import { settingsRepository } from "@/db/repositories/settings-repository";
-import { transactionsRepository } from "@/db/repositories/transactions-repository";
-import { formatShortDate } from "@/utils/date-utils";
-import { formatCurrency } from "@/utils/formatting";
+import { historyRepository } from "@/db/repositories/history-repository";
+import { BarChart } from "@/features/analytics/bar-chart";
 import {
-  BarChart3,
-  Landmark,
-  LineChart as LineChartIcon,
-  PieChart as PieChartIcon,
-  Wallet
-} from "lucide-react";
-import { analyticsService } from "@/services/analytics-service";
+  TRANSFER_FEE,
+  biggestIncrease,
+  buildSpendingReport,
+  canCompare,
+  type CategorySpending,
+  type ReportPeriod,
+  type SpendingBar,
+  type SpendingReport
+} from "@/features/analytics/spending-report";
+import { EntryRow } from "@/features/transactions/entry-row";
+import { useSettings } from "@/hooks/use-settings";
+import { getCategoryIcon } from "@/lib/category-icons";
+import { useLiveQuery } from "@/lib/live-query";
+import { cn } from "@/lib/utils";
+import type { Account } from "@/types";
+import { formatAmount, formatCurrency, formatDate } from "@/utils/formatting";
 
-const CHART_COLORS = ["#173B7A", "#0F8C83", "#E1644C", "#4B6FAF", "#57B9B1", "#F39A87"];
+const SHOWN_CATEGORIES = 5;
 
-type RangePreset = "7d" | "30d" | "90d" | "180d" | "1y" | "all" | "custom";
-type AnalyticsViewMode = "overview" | "categories" | "accounts" | "budgets";
+interface Filters {
+  accountId: string;
+  start: string;
+  end: string;
+}
+
+const NO_FILTERS: Filters = { accountId: "", start: "", end: "" };
 
 export function AnalyticsPage() {
-  const [rangePreset, setRangePreset] = useState<RangePreset>("90d");
-  const [customStart, setCustomStart] = useState<string>("");
-  const [customEnd, setCustomEnd] = useState<string>("");
-  const [accountId, setAccountId] = useState<string>("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | "income" | "expense">("all");
-  const [viewMode, setViewMode] = useState<AnalyticsViewMode>("overview");
+  const { t } = useTranslation();
+  const settings = useSettings();
+  const [chosenPeriod, setChosenPeriod] = useState<Exclude<ReportPeriod, "custom">>("month");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [isFiltering, setIsFiltering] = useState(false);
+  const [showsAll, setShowsAll] = useState(false);
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
 
-  const resolvedRange = useMemo(() => {
-    const today = new Date();
-    const todayIso = today.toISOString().slice(0, 10);
-    if (rangePreset === "all") return { startDate: null, endDate: null };
-    if (rangePreset === "custom") {
-      return { startDate: customStart || null, endDate: customEnd || null };
-    }
-    const daysMap: Record<Exclude<RangePreset, "all" | "custom">, number> = {
-      "7d": 7,
-      "30d": 30,
-      "90d": 90,
-      "180d": 180,
-      "1y": 365
-    };
-    const days = daysMap[rangePreset];
-    const startIso = new Date(today.getTime() - days * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10);
-    return { startDate: startIso, endDate: todayIso };
-  }, [rangePreset, customStart, customEnd]);
+  const data = useLiveQuery(async () => {
+    const [items, accounts] = await Promise.all([historyRepository.listAll(), accountsRepository.listActive()]);
+    return { items, accounts };
+  }, [settings?.userId]);
 
-  const allTransactions = useLiveQuery(() => transactionsRepository.listWithRelations(), []);
-  const accounts = useLiveQuery(() => accountsRepository.listActive(), []);
-  const analytics = useLiveQuery(
+  const period: ReportPeriod = filters.start && filters.end ? "custom" : chosenPeriod;
+  const report = useMemo(
     () =>
-      analyticsService.getSnapshots({
-        startDate: resolvedRange.startDate,
-        endDate: resolvedRange.endDate,
-        accountId,
-        typeFilter
-      }),
-    [resolvedRange.startDate, resolvedRange.endDate, accountId, typeFilter]
+      data
+        ? buildSpendingReport({
+            period,
+            now: new Date(),
+            items: data.items,
+            accountId: filters.accountId || null,
+            customStart: filters.start ? parseISO(filters.start) : undefined,
+            customEnd: filters.end ? parseISO(filters.end) : undefined
+          })
+        : null,
+    [data, period, filters]
   );
-  const settings = useLiveQuery(() => settingsRepository.getSettings(), []);
-  const selectedCurrencyCode = settings?.currencyCode ?? "XAF";
 
-  const averageExpense = useMemo(() => {
-    const expenses = (allTransactions ?? []).filter((transaction) => transaction.type === "expense");
-    if (expenses.length === 0) {
-      return 0;
-    }
-
-    return expenses.reduce((sum, transaction) => sum + transaction.amount, 0) / expenses.length;
-  }, [allTransactions]);
-
-  if ((allTransactions ?? []).length === 0) {
-    return (
-      <PageShell
-        title="Analytics"
-        description="Derived charts and breakdowns read from your stored local transactions, not from separate summary tables."
-      >
-        <EmptyState
-          icon={LineChartIcon}
-          title="Analytics will appear as soon as you have data"
-          description="Add transactions or import a CSV first. Moniilog handles empty analytics safely and keeps the starter state useful."
-        />
-      </PageShell>
-    );
-  }
-
-  const expenseCatTotal = (analytics?.categoryBreakdown ?? []).reduce(
-    (sum, item) => sum + item.value,
-    0
-  );
-  const incomeCatTotal = (analytics?.incomeCategoryBreakdown ?? []).reduce(
-    (sum, item) => sum + item.value,
-    0
-  );
+  const hasFilters = Boolean(filters.accountId || period === "custom");
+  const nameOf = (category: CategorySpending) =>
+    category.name === TRANSFER_FEE ? t("transferFee") : category.name || t("noCategory");
+  const money = (value: number) => formatCurrency(value, settings?.currencyCode);
+  const opened = report?.categories.find((category) => category.name === openCategory);
+  const account = data?.accounts.find((item) => item.id === filters.accountId);
 
   return (
     <PageShell
-      title="Analytics & Financial Insights"
-      description="Filter by date range, account, or transaction type and switch between Overview, Category Breakdown, Account Activity, and Budgets."
+      title={t("analytics")}
+      action={
+        <Button
+          variant="outline"
+          size="icon"
+          className={cn("rounded-xl", hasFilters && "border-primary bg-primary/10 text-primary")}
+          aria-label={t("filterAnalytics")}
+          title={t("filterAnalytics")}
+          onClick={() => setIsFiltering(true)}
+        >
+          <SlidersHorizontal className="size-5" />
+        </Button>
+      }
     >
-      {/* Filters Bar */}
-      <Card>
-        <CardContent className="grid gap-4 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: "7d", label: "7D" },
-                  { id: "30d", label: "30D" },
-                  { id: "90d", label: "90D" },
-                  { id: "180d", label: "180D" },
-                  { id: "1y", label: "1Y" },
-                  { id: "all", label: "All Time" },
-                  { id: "custom", label: "Custom Range" }
-                ] as Array<{ id: RangePreset; label: string }>
-              ).map((preset) => (
-                <Button
-                  key={preset.id}
-                  size="sm"
-                  variant={rangePreset === preset.id ? "primary" : "outline"}
-                  onClick={() => setRangePreset(preset.id)}
-                >
-                  {preset.label}
-                </Button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-44">
-                <Select value={accountId} onValueChange={setAccountId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="All Accounts" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Accounts</SelectItem>
-                    {(accounts ?? []).map((acc) => (
-                      <SelectItem key={acc.id} value={acc.id}>
-                        {acc.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="w-40">
-                <Select
-                  value={typeFilter}
-                  onValueChange={(v) => setTypeFilter(v as "all" | "income" | "expense")}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="All Types" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Types</SelectItem>
-                    <SelectItem value="expense">Expenses Only</SelectItem>
-                    <SelectItem value="income">Income Only</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </div>
-
-          {rangePreset === "custom" ? (
-            <div className="grid gap-3 pt-2 sm:grid-cols-2 md:max-w-md">
-              <div className="grid gap-1.5">
-                <label className="text-xs font-semibold text-muted-foreground">From Date</label>
-                <Input
-                  type="date"
-                  value={customStart}
-                  onChange={(e) => setCustomStart(e.target.value)}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <label className="text-xs font-semibold text-muted-foreground">To Date</label>
-                <Input
-                  type="date"
-                  value={customEnd}
-                  onChange={(e) => setCustomEnd(e.target.value)}
-                />
-              </div>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      {/* View Mode Tabs */}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant={viewMode === "overview" ? "primary" : "outline"}
-          onClick={() => setViewMode("overview")}
-        >
-          <BarChart3 className="size-4" />
-          Overview & Trends
-        </Button>
-        <Button
-          variant={viewMode === "categories" ? "primary" : "outline"}
-          onClick={() => setViewMode("categories")}
-        >
-          <PieChartIcon className="size-4" />
-          Categories (Expense & Income)
-        </Button>
-        <Button
-          variant={viewMode === "accounts" ? "primary" : "outline"}
-          onClick={() => setViewMode("accounts")}
-        >
-          <Landmark className="size-4" />
-          Account Activity & Top Transactions
-        </Button>
-        <Button
-          variant={viewMode === "budgets" ? "primary" : "outline"}
-          onClick={() => setViewMode("budgets")}
-        >
-          <Wallet className="size-4" />
-          Budgets
-        </Button>
+      <div data-tour="analytics">
+        <Segmented
+          label={t("analytics")}
+          value={period}
+          options={[
+            { value: "week", label: t("periodWeek") },
+            { value: "month", label: t("periodMonth") },
+            { value: "year", label: t("periodYear") }
+          ]}
+          onChange={(next) => {
+            setChosenPeriod(next as typeof chosenPeriod);
+            setFilters((current) => ({ ...current, start: "", end: "" }));
+          }}
+        />
       </div>
 
-      {/* Summary KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">Total income</p>
-            <p className="mt-2 text-2xl font-bold text-secondary">
-              {formatCurrency(analytics?.totals.income ?? 0, selectedCurrencyCode)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">Filtered period</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">Total expenses</p>
-            <p className="mt-2 text-2xl font-bold text-accent">
-              {formatCurrency(analytics?.totals.expense ?? 0, selectedCurrencyCode)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">Includes transfer fees</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">Net cashflow</p>
-            <p className="mt-2 text-2xl font-bold text-primary">
-              {formatCurrency(analytics?.totals.net ?? 0, selectedCurrencyCode)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Savings rate: {(analytics?.totals.savingsRate ?? 0).toFixed(1)}%
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">Average expense</p>
-            <p className="mt-2 text-2xl font-bold">
-              {formatCurrency(averageExpense, selectedCurrencyCode)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Transfers: {formatCurrency(analytics?.totals.transferVolume ?? 0, selectedCurrencyCode)}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {viewMode === "overview" && (
-        <>
-          <div className="grid gap-5 xl:grid-cols-[1.2fr,0.8fr]">
-            <Card>
-              <CardHeader>
-                <CardTitle>Monthly Income vs Expense Trend</CardTitle>
-                <CardDescription>Area comparison across active months</CardDescription>
-              </CardHeader>
-              <CardContent className="h-[320px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={analytics?.monthlyTrend ?? []}>
-                    <defs>
-                      <linearGradient id="incomeFill" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="5%" stopColor="#0F8C83" stopOpacity={0.28} />
-                        <stop offset="95%" stopColor="#0F8C83" stopOpacity={0.03} />
-                      </linearGradient>
-                      <linearGradient id="expenseFill" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="5%" stopColor="#E1644C" stopOpacity={0.28} />
-                        <stop offset="95%" stopColor="#E1644C" stopOpacity={0.03} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="4 4" vertical={false} />
-                    <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                    <YAxis tickFormatter={(value) => `${value}`} tickLine={false} axisLine={false} />
-                    <Tooltip formatter={(value: number) => formatCurrency(value, selectedCurrencyCode)} />
-                    <Area
-                      type="monotone"
-                      dataKey="income"
-                      stroke="#0F8C83"
-                      fill="url(#incomeFill)"
-                      strokeWidth={2}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="expense"
-                      stroke="#E1644C"
-                      fill="url(#expenseFill)"
-                      strokeWidth={2}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Expense by Category</CardTitle>
-                <CardDescription>Share of spending in selected period</CardDescription>
-              </CardHeader>
-              <CardContent className="h-[320px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={(analytics?.categoryBreakdown ?? []).slice(0, 6)}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={62}
-                      outerRadius={100}
-                      paddingAngle={3}
-                    >
-                      {(analytics?.categoryBreakdown ?? [])
-                        .slice(0, 6)
-                        .map((entry: { name: string; value: number }, index: number) => (
-                          <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
-                        ))}
-                    </Pie>
-                    <Tooltip formatter={(value: number) => formatCurrency(value, selectedCurrencyCode)} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Monthly Net Cashflow (Income − Expense)</CardTitle>
-              <CardDescription>Net surplus or deficit recorded each month</CardDescription>
-            </CardHeader>
-            <CardContent className="h-[260px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={analytics?.monthlyTrend ?? []}>
-                  <CartesianGrid strokeDasharray="4 4" vertical={false} />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                  <YAxis tickLine={false} axisLine={false} />
-                  <Tooltip formatter={(value: number) => formatCurrency(value, selectedCurrencyCode)} />
-                  <Bar dataKey="net" fill="#173B7A" radius={[8, 8, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        </>
-      )}
-
-      {viewMode === "categories" && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Expense Categories</CardTitle>
-              <CardDescription>
-                Ranked breakdown of expenses ({formatCurrency(expenseCatTotal, selectedCurrencyCode)} total)
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              {(analytics?.categoryBreakdown ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No expenses in the selected filter range.</p>
-              ) : (
-                analytics?.categoryBreakdown.map((item, idx) => {
-                  const pct = expenseCatTotal > 0 ? (item.value / expenseCatTotal) * 100 : 0;
-                  const color = CHART_COLORS[idx % CHART_COLORS.length];
-                  return (
-                    <div key={item.name} className="grid gap-1.5">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="font-semibold">
-                          {item.name}{" "}
-                          <span className="text-xs font-normal text-muted-foreground">
-                            ({item.count} tx)
-                          </span>
-                        </span>
-                        <span className="font-semibold">
-                          {pct.toFixed(1)}% • {formatCurrency(item.value, selectedCurrencyCode)}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${Math.min(100, pct)}%`, backgroundColor: color }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Income Categories</CardTitle>
-              <CardDescription>
-                Ranked breakdown of income sources ({formatCurrency(incomeCatTotal, selectedCurrencyCode)} total)
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              {(analytics?.incomeCategoryBreakdown ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No income recorded in the selected filter range.</p>
-              ) : (
-                analytics?.incomeCategoryBreakdown.map((item, idx) => {
-                  const pct = incomeCatTotal > 0 ? (item.value / incomeCatTotal) * 100 : 0;
-                  const color = CHART_COLORS[(idx + 1) % CHART_COLORS.length];
-                  return (
-                    <div key={item.name} className="grid gap-1.5">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="font-semibold">
-                          {item.name}{" "}
-                          <span className="text-xs font-normal text-muted-foreground">
-                            ({item.count} tx)
-                          </span>
-                        </span>
-                        <span className="font-semibold">
-                          {pct.toFixed(1)}% • {formatCurrency(item.value, selectedCurrencyCode)}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${Math.min(100, pct)}%`, backgroundColor: color }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </CardContent>
-          </Card>
+      {hasFilters ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="text-muted-foreground">{account?.name ?? t("allAccounts")}</span>
+          <button
+            type="button"
+            className="py-1 font-medium text-primary hover:underline"
+            onClick={() => setFilters(NO_FILTERS)}
+          >
+            {t("resetFilters")}
+          </button>
         </div>
+      ) : null}
+
+      {data && report && settings ? (
+        data.items.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border bg-card/50 px-4 py-8 text-center text-sm text-muted-foreground">
+            {t("analyticsEmpty")}
+          </p>
+        ) : (
+          <>
+            <Summary report={report} money={money} />
+
+            {report.categories.length > 0 ? (
+              <section>
+                <SectionTitle>{t("whereItWent")}</SectionTitle>
+                <RowList>
+                  {report.categories.slice(0, showsAll ? undefined : SHOWN_CATEGORIES).map((category) => (
+                    <CategoryRow
+                      key={category.name}
+                      category={category}
+                      name={nameOf(category)}
+                      onClick={() => setOpenCategory(category.name)}
+                    />
+                  ))}
+                </RowList>
+                {report.categories.length > SHOWN_CATEGORIES ? (
+                  <Button variant="ghost" className="mt-1 w-full text-primary" onClick={() => setShowsAll(!showsAll)}>
+                    {t(showsAll ? "showLess" : "showAll")}
+                  </Button>
+                ) : null}
+              </section>
+            ) : null}
+
+            <Insight report={report} nameOf={nameOf} />
+          </>
+        )
+      ) : (
+        <div role="status" aria-label={t("loading")} className="h-64 animate-pulse rounded-xl bg-muted" />
       )}
 
-      {viewMode === "accounts" && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Account Cashflow Breakdown</CardTitle>
-              <CardDescription>Income, expenses, transfers, and live balance per account</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              {(analytics?.accountBreakdown ?? []).map((acc) => (
-                <div
-                  key={acc.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 p-4"
-                >
-                  <div>
-                    <p className="font-semibold">{acc.name}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      In: {formatCurrency(acc.income, selectedCurrencyCode)} • Out:{" "}
-                      {formatCurrency(acc.expense, selectedCurrencyCode)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Transfers In: {formatCurrency(acc.transferIn, selectedCurrencyCode)} • Out:{" "}
-                      {formatCurrency(acc.transferOut, selectedCurrencyCode)}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-muted-foreground">Current Balance</p>
-                    <p className="text-base font-bold text-primary">
-                      {formatCurrency(acc.balance, selectedCurrencyCode)}
-                    </p>
-                  </div>
-                </div>
+      <FilterDialog
+        key={String(isFiltering)}
+        open={isFiltering}
+        accounts={data?.accounts ?? []}
+        filters={filters}
+        onApply={(next) => {
+          setFilters(next);
+          setIsFiltering(false);
+        }}
+        onClose={() => setIsFiltering(false)}
+      />
+
+      <Dialog open={Boolean(opened)} onOpenChange={(isOpen) => !isOpen && setOpenCategory(null)}>
+        {opened ? (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{nameOf(opened)}</DialogTitle>
+              <DialogDescription>{money(opened.total)}</DialogDescription>
+            </DialogHeader>
+            <RowList>
+              {opened.entries.map((item) => (
+                <EntryRow key={item.id} item={item} showDay />
               ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Top Transactions in Period</CardTitle>
-              <CardDescription>Largest single transactions matching your filters</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              {(analytics?.topTransactions ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No matching transactions in this period.</p>
-              ) : (
-                analytics?.topTransactions.map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="flex items-center justify-between rounded-xl border border-border/70 p-3.5"
-                  >
-                    <div className="min-w-0 pr-3">
-                      <p className="font-semibold truncate">
-                        {tx.description || tx.categoryName}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {tx.categoryName} • {tx.accountName} • {formatShortDate(tx.transactionDate)}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 font-bold ${
-                        tx.type === "income" ? "text-secondary" : "text-accent"
-                      }`}
-                    >
-                      {tx.type === "income" ? "+" : "-"}
-                      {formatCurrency(tx.amount, selectedCurrencyCode)}
-                    </span>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {viewMode === "budgets" && (
-        <div className="mt-2">
-          <BudgetManager currencyCode={selectedCurrencyCode} />
-        </div>
-      )}
+            </RowList>
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </PageShell>
+  );
+}
+
+const COMPARE_KEYS: Record<ReportPeriod, { less: string; more: string }> = {
+  week: { less: "lessThanLastWeek", more: "moreThanLastWeek" },
+  month: { less: "lessThanLastMonth", more: "moreThanLastMonth" },
+  year: { less: "lessThanLastYear", more: "moreThanLastYear" },
+  custom: { less: "lessThanBefore", more: "moreThanBefore" }
+};
+
+function Summary({ report, money }: { report: SpendingReport; money: (value: number) => string }) {
+  const { t } = useTranslation();
+  const change = report.spent - report.previousSpent;
+  const keys = COMPARE_KEYS[report.period];
+  const shortDay = (date: Date) => formatDate(date, { day: "numeric", month: "short" });
+
+  const title =
+    report.period === "week"
+      ? t("spentThisWeek")
+      : report.period === "custom"
+        ? t("spentBetween", { start: shortDay(report.start), end: shortDay(report.end) })
+        : t("spentInPeriodSoFar", {
+            period: formatDate(report.start, report.period === "month" ? { month: "long" } : { year: "numeric" })
+          });
+
+  const figures = [
+    { label: t("income"), value: report.received },
+    { label: t("averagePerDay"), value: Math.round(report.averagePerDay) },
+    ...(report.estimate !== null
+      ? [{ label: t("likelyBy", { date: shortDay(report.end) }), value: Math.round(report.estimate) }]
+      : [])
+  ];
+
+  function barLabel(bar: SpendingBar) {
+    const days = bar.end.getTime() - bar.start.getTime();
+    if (report.period === "week") return formatDate(bar.start, { weekday: "short" });
+    if (report.period === "month") {
+      return days === 0 ? String(bar.start.getDate()) : `${bar.start.getDate()}–${bar.end.getDate()}`;
+    }
+    if (report.period === "year") return formatDate(bar.start, { month: "narrow" });
+    if (report.bars.length > 1 && days > 40 * 86_400_000) return String(bar.start.getFullYear());
+    return shortDay(bar.start);
+  }
+
+  return (
+    <section className="rounded-xl border border-border/70 bg-card p-3.5">
+      <p className="text-xs text-muted-foreground">{title}</p>
+      <p className="mt-0.5 break-words text-2xl font-semibold tabular-nums">{money(report.spent)}</p>
+      {canCompare(report) ? (
+        <p className={cn("text-xs font-medium", change > 0 ? "text-danger" : "text-primary")}>
+          {change === 0
+            ? t("sameAsBefore")
+            : t(change < 0 ? keys.less : keys.more, { amount: formatAmount(Math.abs(change)) })}
+        </p>
+      ) : null}
+      <div className="mt-3">
+        {report.spent > 0 ? (
+          <BarChart title={title} bars={report.bars} labelOf={barLabel} />
+        ) : (
+          <p className="py-4 text-center text-sm text-muted-foreground">{t("nothingSpent")}</p>
+        )}
+      </div>
+      <dl className="mt-3 flex gap-3 border-t border-border/70 pt-2.5">
+        {figures.map((figure) => (
+          <div key={figure.label} className="flex min-w-0 flex-1 flex-col justify-between">
+            <dt className="text-[11px] leading-tight text-muted-foreground">{figure.label}</dt>
+            <dd className="mt-0.5 break-words text-[13px] font-semibold tabular-nums">{formatAmount(figure.value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function CategoryRow({ category, name, onClick }: { category: CategorySpending; name: string; onClick: () => void }) {
+  const percent = Math.round(category.share * 100);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-3 py-2 text-left transition-colors hover:text-primary"
+    >
+      <RowIcon icon={category.name === TRANSFER_FEE ? ArrowRightLeft : getCategoryIcon(category.iconKey, "expense")} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2 text-sm">
+          <span className="min-w-0 flex-1 break-words">{name}</span>
+          <span className="font-semibold tabular-nums">{formatAmount(category.total)}</span>
+          <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">
+            {percent < 1 ? "<1" : percent}%
+          </span>
+        </span>
+        <span className="mt-1 block h-1 overflow-hidden rounded-full bg-foreground/10">
+          <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(1, percent)}%` }} />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function Insight({ report, nameOf }: { report: SpendingReport; nameOf: (category: CategorySpending) => string }) {
+  const { t } = useTranslation();
+  const grown = biggestIncrease(report);
+  const biggest = report.categories[0];
+  if (!biggest) return null;
+
+  return (
+    <p className="flex gap-3 rounded-xl bg-primary/10 px-3.5 py-2.5 text-xs leading-relaxed">
+      <Lightbulb className="mt-0.5 size-4 shrink-0 text-primary" />
+      {grown
+        ? t("insightUp", { amount: formatAmount(grown.total - grown.previous), category: nameOf(grown) })
+        : t("insightBiggest", { category: nameOf(biggest) })}
+    </p>
+  );
+}
+
+interface FilterDialogProps {
+  open: boolean;
+  accounts: Account[];
+  filters: Filters;
+  onApply: (filters: Filters) => void;
+  onClose: () => void;
+}
+
+function FilterDialog({ open, accounts, filters, onApply, onClose }: FilterDialogProps) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(filters);
+
+  function apply() {
+    let { start, end } = draft;
+    // One date alone means that single day.
+    start ||= end;
+    end ||= start;
+    onApply({ ...draft, start: start < end ? start : end, end: start < end ? end : start });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("filter")}</DialogTitle>
+          <DialogDescription>{t("filterAnalytics")}</DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            apply();
+          }}
+        >
+          <FieldShell label={t("account")} htmlFor="filterAccount">
+            <NativeSelect
+              id="filterAccount"
+              value={draft.accountId}
+              onChange={(event) => setDraft({ ...draft, accountId: event.target.value })}
+            >
+              <option value="">{t("allAccounts")}</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </FieldShell>
+          <DateFields start={draft.start} end={draft.end} onChange={(dates) => setDraft({ ...draft, ...dates })} />
+          <Button type="submit" size="lg">
+            {t("apply")}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

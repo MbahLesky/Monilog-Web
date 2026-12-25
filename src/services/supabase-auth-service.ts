@@ -1,8 +1,7 @@
-import type { User, Session } from "@supabase/supabase-js";
+import type { AuthChangeEvent, User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase-client";
 
 export interface SignUpParams {
-  fullName: string;
   email: string;
   password?: string;
 }
@@ -13,7 +12,7 @@ export interface SignInParams {
 }
 
 export interface AuthSessionCallback {
-  (user: User | null, session: Session | null): void;
+  (user: User | null, session: Session | null, event?: AuthChangeEvent): void;
 }
 
 function assertSupabase() {
@@ -37,61 +36,37 @@ export const supabaseAuthService = {
     return data.user ?? null;
   },
 
-  async signUp({ fullName, email, password }: SignUpParams): Promise<User> {
+  /** Resolves to null when the account must first be confirmed by email. */
+  async signUp({ email, password }: SignUpParams): Promise<User | null> {
     const client = assertSupabase();
     const { data, error } = await client.auth.signUp({
-      email,
+      email: email.trim(),
       password: password ?? "",
-      options: {
-        data: {
-          full_name: fullName,
-          name: fullName
-        }
-      }
+      options: { emailRedirectTo: `${window.location.origin}/` }
     });
 
     if (error || !data.user) {
       throw error ?? new Error("Sign up failed.");
     }
 
-    return data.user;
+    // With email confirmation on, Supabase hides that an address is taken and
+    // answers with a user that has no identities.
+    if (data.user.identities?.length === 0) {
+      throw new Error("User already registered");
+    }
+
+    return data.session ? data.user : null;
   },
 
   async signIn({ email, password }: SignInParams): Promise<User> {
     const client = assertSupabase();
     const { data, error } = await client.auth.signInWithPassword({
-      email,
+      email: email.trim(),
       password: password ?? ""
     });
 
     if (error || !data.user) {
       throw error ?? new Error("Sign in failed.");
-    }
-
-    return data.user;
-  },
-
-  async signInWithPhoneOtp(phone: string): Promise<void> {
-    const client = assertSupabase();
-    const { error } = await client.auth.signInWithOtp({
-      phone: phone.trim()
-    });
-
-    if (error) {
-      throw error;
-    }
-  },
-
-  async verifyPhoneOtp(phone: string, token: string): Promise<User> {
-    const client = assertSupabase();
-    const { data, error } = await client.auth.verifyOtp({
-      phone: phone.trim(),
-      token: token.trim(),
-      type: "sms"
-    });
-
-    if (error || !data.user) {
-      throw error ?? new Error("OTP verification failed.");
     }
 
     return data.user;
@@ -136,6 +111,12 @@ export const supabaseAuthService = {
     }
   },
 
+  async setNewPassword(password: string): Promise<void> {
+    const client = assertSupabase();
+    const { error } = await client.auth.updateUser({ password });
+    if (error) throw error;
+  },
+
   async signOut(): Promise<void> {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -143,18 +124,11 @@ export const supabaseAuthService = {
 
   async updateDisplayName(name: string): Promise<void> {
     const client = assertSupabase();
-    const { data, error } = await client.auth.updateUser({
+    const { error } = await client.auth.updateUser({
       data: { full_name: name, name }
     });
 
     if (error) throw error;
-
-    if (data.user) {
-      await client
-        .from("profiles")
-        .update({ display_name: name })
-        .eq("id", data.user.id);
-    }
   },
 
   onAuthStateChange(callback: AuthSessionCallback): () => void {
@@ -164,8 +138,8 @@ export const supabaseAuthService = {
     }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        callback(session?.user ?? null, session);
+      (event, session) => {
+        callback(session?.user ?? null, session, event);
       }
     );
 

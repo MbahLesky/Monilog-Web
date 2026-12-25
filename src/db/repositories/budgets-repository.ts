@@ -1,8 +1,9 @@
-import { supabase } from "@/lib/supabase-client";
+import { endOfMonth, endOfWeek, endOfYear, startOfMonth, startOfWeek, startOfYear } from "date-fns";
+import { dbFor } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { notifyDatabaseChange } from "@/lib/live-query";
 import type { Budget, BudgetPeriod, TransactionRecord } from "@/types";
-import { nowIso } from "@/utils/date-utils";
+import { nowIso, toDateInputValue } from "@/utils/date-utils";
 
 function generateUuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -26,9 +27,10 @@ export interface BudgetProgress {
 export const budgetsRepository = {
   async listActive(userIdOverride?: string): Promise<Budget[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from("budgets")
       .select("*")
       .eq("user_id", userId);
@@ -67,7 +69,8 @@ export const budgetsRepository = {
     userId?: string | null;
   }): Promise<Budget> {
     const userId = await getCurrentUserId(input.userId);
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in to configure a budget.");
     }
 
@@ -75,7 +78,7 @@ export const budgetsRepository = {
     const period = input.period ?? "monthly";
     const budgetId = input.id ?? generateUuid();
 
-    const { error } = await supabase.from("budgets").upsert({
+    const { error } = await client.from("budgets").upsert({
       id: budgetId,
       user_id: userId,
       category_id: input.categoryId,
@@ -109,9 +112,10 @@ export const budgetsRepository = {
 
   async deleteBudget(id: string): Promise<void> {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) return;
+    const client = dbFor(userId);
+    if (!userId || !client) return;
 
-    const { error } = await supabase.from("budgets").delete().eq("id", id).eq("user_id", userId);
+    const { error } = await client.from("budgets").delete().eq("id", id).eq("user_id", userId);
     if (error) {
       console.error("[Direct DB] Failed to delete budget:", error);
       throw error;
@@ -122,18 +126,27 @@ export const budgetsRepository = {
 
   calculateProgress(budgets: Budget[], transactions: TransactionRecord[]): BudgetProgress[] {
     const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth();
+    const starts: Record<BudgetPeriod, string> = {
+      weekly: toDateInputValue(startOfWeek(now, { weekStartsOn: 1 })),
+      monthly: toDateInputValue(startOfMonth(now)),
+      yearly: toDateInputValue(startOfYear(now))
+    };
+    const ends: Record<BudgetPeriod, string> = {
+      weekly: toDateInputValue(endOfWeek(now, { weekStartsOn: 1 })),
+      monthly: toDateInputValue(endOfMonth(now)),
+      yearly: toDateInputValue(endOfYear(now))
+    };
 
     return budgets.map((budget) => {
       const spent = transactions
-        .filter((t) => {
-          if (t.deletedAt || t.type !== "expense" || t.categoryId !== budget.categoryId) {
-            return false;
-          }
-          const tDate = new Date(t.transactionDate);
-          return tDate.getFullYear() === currentYear && tDate.getMonth() === currentMonth;
-        })
+        .filter(
+          (t) =>
+            !t.deletedAt &&
+            t.type === "expense" &&
+            t.categoryId === budget.categoryId &&
+            t.transactionDate >= starts[budget.period] &&
+            t.transactionDate <= ends[budget.period]
+        )
         .reduce((sum, t) => sum + t.amount, 0);
 
       const remaining = Math.max(0, budget.amount - spent);

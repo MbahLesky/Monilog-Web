@@ -26,6 +26,7 @@
 - ~~[x] **WEB-021:** Fix Glitching "Last sync update" Timestamp, Skip Onboarding for Existing Signed-In Accounts, & Add "Continue without an account" Option~~
 - ~~[x] **WEB-022:** Remove Disturbing Sync Banner & Read/Write Directly to/from Supabase Database (`v1.3.2` Build 8)~~
 - ~~[x] **WEB-023:** Rename "Bank Statement" to "Financial Statement" Across Export & Settings Pages & Align Cross-Platform Balance Parity~~
+- ~~[x] **WEB-024:** Make First Use Simple, Matching Mobile 1.4.0: working "Continue without an account", one question per setup page, one 7-step tour, compact Home, simpler Add/History/Settings, new Analytics, full English & French (`v1.4.0` Build 10)~~
 
 ---
 

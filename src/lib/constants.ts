@@ -1,8 +1,8 @@
 import type { AccountType } from "@/types/common";
 
 export const APP_NAME = "Moniilog";
-
-export const APP_TAGLINE = "Make financial tracking as easy as sending a message.";
+export const APP_VERSION = "1.4.0";
+export const APP_BUILD = "10";
 
 export const SETTINGS_ROW_ID = "app-settings";
 
@@ -56,6 +56,3 @@ export const SUPPORTED_CURRENCIES = [
 export const DEFAULT_CURRENCY = "XAF";
 
 export const DEFAULT_LANGUAGE = "en";
-
-export const COMING_SOON_MESSAGE =
-  "This path stays visible in the UI, but it is not active in the current web phase yet.";

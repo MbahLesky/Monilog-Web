@@ -2,11 +2,12 @@ import { isWithinInterval, parseISO } from "date-fns";
 import { accountsRepository } from "@/db/repositories/accounts-repository";
 import { categoriesRepository } from "@/db/repositories/categories-repository";
 import { settingsRepository } from "@/db/repositories/settings-repository";
-import { supabase } from "@/lib/supabase-client";
+import i18n from "@/i18n";
+import { dbFor } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { notifyDatabaseChange } from "@/lib/live-query";
 import type { TransactionFilters, TransactionListItem, TransactionRecord } from "@/types";
-import { getRangeBounds, nowIso } from "@/utils/date-utils";
+import { getRangeBounds, newestFirst, nowIso, toLedgerDay } from "@/utils/date-utils";
 import { createId } from "@/utils/id";
 
 function matchesDateRange(transactionDate: string, filters: TransactionFilters) {
@@ -36,9 +37,10 @@ export const defaultTransactionFilters: TransactionFilters = {
 export const transactionsRepository = {
   async listActive(userIdOverride?: string | null): Promise<TransactionRecord[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from("transactions")
       .select("*")
       .eq("user_id", userId)
@@ -50,7 +52,7 @@ export const transactionsRepository = {
       return [];
     }
 
-    return (data ?? []).map((t) => ({
+    const transactions: TransactionRecord[] = (data ?? []).map((t) => ({
       id: t.id,
       userId: t.user_id,
       accountId: t.account_id,
@@ -60,7 +62,7 @@ export const transactionsRepository = {
       currencyCode: t.currency_code || "XAF",
       description: t.description || "",
       affectsAccountBalance: t.affects_account_balance ?? true,
-      transactionDate: t.transaction_date,
+      transactionDate: toLedgerDay(t.transaction_date),
       createdAt: t.created_at || nowIso(),
       updatedAt: t.updated_at || nowIso(),
       deletedAt: t.deleted_at || null,
@@ -69,6 +71,10 @@ export const transactionsRepository = {
       syncError: null,
       lastSyncedAt: nowIso()
     }));
+
+    return transactions.sort((a, b) =>
+      newestFirst({ day: a.transactionDate, createdAt: a.createdAt }, { day: b.transactionDate, createdAt: b.createdAt })
+    );
   },
 
   async listWithRelations(
@@ -76,7 +82,8 @@ export const transactionsRepository = {
     userIdOverride?: string | null
   ): Promise<TransactionListItem[]> {
     const userId = await getCurrentUserId(userIdOverride);
-    if (!userId || !supabase) return [];
+    const client = dbFor(userId);
+    if (!userId || !client) return [];
 
     const [transactions, accounts, categories, settings] = await Promise.all([
       this.listActive(userId),
@@ -95,10 +102,9 @@ export const transactionsRepository = {
         return {
           ...transaction,
           accountName:
-            account?.name ??
-            (transaction.accountId?.toLowerCase().includes("bank") ? "Bank" : "Cash"),
+            account?.name ?? i18n.t("deletedAccount"),
           accountCurrencyCode: settings.currencyCode,
-          categoryName: category?.name ?? "General",
+          categoryName: category?.name ?? i18n.t("noCategory"),
           categoryColorKey: category?.colorKey ?? null,
           categoryIconKey: category?.iconKey ?? null
         };
@@ -141,14 +147,15 @@ export const transactionsRepository = {
     userId?: string | null;
   }) {
     const userId = await getCurrentUserId(input.userId);
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in to record a transaction.");
     }
 
     const timestamp = nowIso();
     const id = createId("txn");
 
-    const { error } = await supabase.from("transactions").insert({
+    const { error } = await client.from("transactions").insert({
       id,
       user_id: userId,
       account_id: input.accountId,
@@ -199,7 +206,8 @@ export const transactionsRepository = {
     >
   ) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) {
+    const client = dbFor(userId);
+    if (!userId || !client) {
       throw new Error("Please sign in.");
     }
 
@@ -213,7 +221,7 @@ export const transactionsRepository = {
     if (updates.affectsAccountBalance !== undefined) payload.affects_account_balance = updates.affectsAccountBalance;
     if (updates.transactionDate !== undefined) payload.transaction_date = updates.transactionDate;
 
-    const { error } = await supabase
+    const { error } = await client
       .from("transactions")
       .update(payload)
       .eq("id", id)
@@ -229,10 +237,11 @@ export const transactionsRepository = {
 
   async softDelete(id: string) {
     const userId = await getCurrentUserId();
-    if (!userId || !supabase) return;
+    const client = dbFor(userId);
+    if (!userId || !client) return;
 
     const timestamp = nowIso();
-    const { error } = await supabase
+    const { error } = await client
       .from("transactions")
       .update({ deleted_at: timestamp, updated_at: timestamp })
       .eq("id", id)
@@ -244,24 +253,6 @@ export const transactionsRepository = {
     }
 
     notifyDatabaseChange();
-  },
-
-  async findLikelyDuplicate(input: {
-    transactionDate: string;
-    type: TransactionRecord["type"];
-    amount: number;
-    accountId: string;
-    description: string;
-  }) {
-    const transactions = await this.listActive();
-    return transactions.find(
-      (transaction) =>
-        transaction.transactionDate === input.transactionDate &&
-        transaction.type === input.type &&
-        transaction.amount === input.amount &&
-        transaction.accountId === input.accountId &&
-        transaction.description.trim().toLowerCase() === input.description.trim().toLowerCase()
-    );
   },
 
   async stampOwnership(_userId: string) {}
