@@ -12,7 +12,7 @@
     />
     <meta
       name="description"
-      content="Track what you spend and receive in a few seconds, and always know what you have left."
+      content="Track your income and expenses in your browser, on a computer or any phone. Free, with nothing to install, for cash, bank and Mobile Money."
     />
     <link
       rel="manifest"
@@ -27,10 +27,73 @@
       rel="apple-touch-icon"
       href="/icons/monilog-white.png"
     />
-    <title>Moniilog</title>
+    <title>Moniilog web app | Track your income and expenses online</title>
+    <!-- Every route serves this file, so they all point search engines to the root. -->
+    <link
+      rel="canonical"
+      href="https://web.moniilog.com/"
+    />
+    <meta
+      property="og:type"
+      content="website"
+    />
+    <meta
+      property="og:site_name"
+      content="Moniilog"
+    />
+    <meta
+      property="og:title"
+      content="Moniilog web app"
+    />
+    <meta
+      property="og:description"
+      content="Track your income and expenses in your browser. Free, for cash, bank and Mobile Money."
+    />
+    <meta
+      property="og:url"
+      content="https://web.moniilog.com/"
+    />
+    <meta
+      property="og:image"
+      content="https://web.moniilog.com/og.png"
+    />
+    <meta
+      property="og:image:width"
+      content="1200"
+    />
+    <meta
+      property="og:image:height"
+      content="630"
+    />
+    <meta
+      name="twitter:card"
+      content="summary_large_image"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Moniilog",
+        "url": "https://web.moniilog.com/",
+        "description": "Track your income and expenses in your browser, for cash, bank and Mobile Money.",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "XAF" },
+        "publisher": { "@id": "https://www.moniilog.com/#organization" }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>Moniilog web app</h1>
+      <p>
+        Track your income and expenses in your browser, for cash, bank and Mobile Money. Turn on
+        JavaScript to use the app, or read more on
+        <a href="https://www.moniilog.com/">moniilog.com</a>.
+      </p>
+    </noscript>
     <script
       type="module"
       src="/src/main.tsx"
