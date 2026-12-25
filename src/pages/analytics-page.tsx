@@ -3,7 +3,6 @@ import { parseISO } from "date-fns";
 import { ArrowRightLeft, Lightbulb, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { RowIcon, RowList, SectionTitle } from "@/components/data-display/row-list";
-import { Stat } from "@/components/data-display/stat";
 import { DateFields } from "@/components/forms/date-fields";
 import { FieldShell } from "@/components/forms/field-shell";
 import { PageShell } from "@/components/layout/page-shell";
@@ -133,16 +132,6 @@ export function AnalyticsPage() {
           <>
             <Summary report={report} money={money} />
 
-            <div className={cn("grid gap-3", report.estimate !== null && "grid-cols-2")}>
-              <Stat label={t("averagePerDay")} value={formatAmount(Math.round(report.averagePerDay))} />
-              {report.estimate !== null ? (
-                <Stat
-                  label={t("likelyBy", { date: formatDate(report.end, { day: "numeric", month: "short" }) })}
-                  value={formatAmount(Math.round(report.estimate))}
-                />
-              ) : null}
-            </div>
-
             {report.categories.length > 0 ? (
               <section>
                 <SectionTitle>{t("whereItWent")}</SectionTitle>
@@ -224,6 +213,14 @@ function Summary({ report, money }: { report: SpendingReport; money: (value: num
             period: formatDate(report.start, report.period === "month" ? { month: "long" } : { year: "numeric" })
           });
 
+  const figures = [
+    { label: t("income"), value: report.received },
+    { label: t("averagePerDay"), value: Math.round(report.averagePerDay) },
+    ...(report.estimate !== null
+      ? [{ label: t("likelyBy", { date: shortDay(report.end) }), value: Math.round(report.estimate) }]
+      : [])
+  ];
+
   function barLabel(bar: SpendingBar) {
     const days = bar.end.getTime() - bar.start.getTime();
     if (report.period === "week") return formatDate(bar.start, { weekday: "short" });
@@ -236,26 +233,31 @@ function Summary({ report, money }: { report: SpendingReport; money: (value: num
   }
 
   return (
-    <section className="rounded-xl border border-border/70 bg-card p-4">
+    <section className="rounded-xl border border-border/70 bg-card p-3.5">
       <p className="text-xs text-muted-foreground">{title}</p>
       <p className="mt-0.5 break-words text-2xl font-semibold tabular-nums">{money(report.spent)}</p>
       {canCompare(report) ? (
-        <p className={cn("mt-0.5 text-sm font-medium", change > 0 ? "text-danger" : "text-primary")}>
+        <p className={cn("text-xs font-medium", change > 0 ? "text-danger" : "text-primary")}>
           {change === 0
             ? t("sameAsBefore")
             : t(change < 0 ? keys.less : keys.more, { amount: formatAmount(Math.abs(change)) })}
         </p>
       ) : null}
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {t("receivedAmount", { amount: formatAmount(report.received) })}
-      </p>
-      <div className="mt-4">
+      <div className="mt-3">
         {report.spent > 0 ? (
           <BarChart title={title} bars={report.bars} labelOf={barLabel} />
         ) : (
-          <p className="py-6 text-center text-sm text-muted-foreground">{t("nothingSpent")}</p>
+          <p className="py-4 text-center text-sm text-muted-foreground">{t("nothingSpent")}</p>
         )}
       </div>
+      <dl className="mt-3 flex gap-3 border-t border-border/70 pt-2.5">
+        {figures.map((figure) => (
+          <div key={figure.label} className="flex min-w-0 flex-1 flex-col justify-between">
+            <dt className="text-[11px] leading-tight text-muted-foreground">{figure.label}</dt>
+            <dd className="mt-0.5 break-words text-[13px] font-semibold tabular-nums">{formatAmount(figure.value)}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
@@ -266,7 +268,7 @@ function CategoryRow({ category, name, onClick }: { category: CategorySpending; 
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 py-2.5 text-left transition-colors hover:text-primary"
+      className="flex w-full items-center gap-3 py-2 text-left transition-colors hover:text-primary"
     >
       <RowIcon icon={category.name === TRANSFER_FEE ? ArrowRightLeft : getCategoryIcon(category.iconKey, "expense")} />
       <span className="min-w-0 flex-1">
@@ -277,7 +279,7 @@ function CategoryRow({ category, name, onClick }: { category: CategorySpending; 
             {percent < 1 ? "<1" : percent}%
           </span>
         </span>
-        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-foreground/10">
+        <span className="mt-1 block h-1 overflow-hidden rounded-full bg-foreground/10">
           <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(1, percent)}%` }} />
         </span>
       </span>
@@ -292,7 +294,7 @@ function Insight({ report, nameOf }: { report: SpendingReport; nameOf: (category
   if (!biggest) return null;
 
   return (
-    <p className="flex gap-3 rounded-xl bg-primary/10 p-3.5 text-sm">
+    <p className="flex gap-3 rounded-xl bg-primary/10 px-3.5 py-2.5 text-xs leading-relaxed">
       <Lightbulb className="mt-0.5 size-4 shrink-0 text-primary" />
       {grown
         ? t("insightUp", { amount: formatAmount(grown.total - grown.previous), category: nameOf(grown) })

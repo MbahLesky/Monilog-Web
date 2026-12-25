@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { RowList, SectionTitle } from "@/components/data-display/row-list";
+import { Tile, TileGrid } from "@/components/data-display/tile";
 import { AmountInput } from "@/components/forms/amount-input";
 import { FieldShell } from "@/components/forms/field-shell";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { categoriesRepository } from "@/db/repositories/categories-repository";
 import { transactionsRepository } from "@/db/repositories/transactions-repository";
 import { settingsPath } from "@/features/settings/settings-sections";
 import { useSettings } from "@/hooks/use-settings";
+import { getCategoryIcon } from "@/lib/category-icons";
 import { useLiveQuery } from "@/lib/live-query";
 import { cn } from "@/lib/utils";
 import type { BudgetPeriod } from "@/types";
@@ -53,10 +55,8 @@ export function BudgetManager({ compact = false }: { compact?: boolean }) {
           key={item.budget.id}
           item={item}
           name={nameOf(item.budget.categoryId)}
-          onDelete={
-            compact
-              ? undefined
-              : () => void budgetsRepository.deleteBudget(item.budget.id).catch(() => toast.error(t("saveFailed")))
+          onDelete={() =>
+            void budgetsRepository.deleteBudget(item.budget.id).catch(() => toast.error(t("saveFailed")))
           }
         />
       ))}
@@ -67,20 +67,22 @@ export function BudgetManager({ compact = false }: { compact?: boolean }) {
     if (progress.length === 0) return null;
     return (
       <section>
-        <SectionTitle
-          action={
-            <button
-              type="button"
-              className="rounded-md px-2 py-1.5 text-sm font-medium text-primary hover:underline"
+        <SectionTitle>{t("budgets")}</SectionTitle>
+        <TileGrid className="sm:grid-cols-3">
+          {progress.map((item) => (
+            <Tile
+              key={item.budget.id}
+              icon={getCategoryIcon(categories.find(({ id }) => id === item.budget.categoryId)?.iconKey, "expense")}
+              title={nameOf(item.budget.categoryId)}
+              value={formatAmount(item.spent)}
+              valueClassName={item.isOverBudget ? "text-danger" : undefined}
+              detail={`/ ${formatAmount(item.budget.amount)}, ${t(item.budget.period).toLowerCase()}`}
               onClick={() => navigate(settingsPath("budgets"))}
             >
-              {t("edit")}
-            </button>
-          }
-        >
-          {t("budgets")}
-        </SectionTitle>
-        {list}
+              <BudgetBar item={item} />
+            </Tile>
+          ))}
+        </TileGrid>
       </section>
     );
   }
@@ -161,9 +163,9 @@ export function BudgetManager({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function BudgetRow({ item, name, onDelete }: { item: BudgetProgress; name: string; onDelete?: () => void }) {
+function BudgetRow({ item, name, onDelete }: { item: BudgetProgress; name: string; onDelete: () => void }) {
   const { t } = useTranslation();
-  const { budget, spent, percentage, isOverBudget } = item;
+  const { budget, spent, isOverBudget } = item;
 
   return (
     <div className="flex items-center gap-2 py-2.5">
@@ -177,23 +179,27 @@ function BudgetRow({ item, name, onDelete }: { item: BudgetProgress; name: strin
             <span className="font-normal text-muted-foreground"> / {formatAmount(budget.amount)}</span>
           </span>
         </div>
-        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-          <div
-            className={cn("h-full rounded-full", isOverBudget ? "bg-danger" : "bg-primary")}
-            style={{ width: `${percentage}%` }}
-          />
-        </div>
+        <BudgetBar item={item} />
         {isOverBudget ? (
           <p className="mt-1 text-xs text-danger">
             {t("overBudgetBy", { amount: formatAmount(spent - budget.amount) })}
           </p>
         ) : null}
       </div>
-      {onDelete ? (
-        <Button variant="ghost" size="icon" aria-label={`${t("delete")}: ${name}`} onClick={onDelete}>
-          <Trash2 className="size-4" />
-        </Button>
-      ) : null}
+      <Button variant="ghost" size="icon" aria-label={`${t("delete")}: ${name}`} onClick={onDelete}>
+        <Trash2 className="size-4" />
+      </Button>
     </div>
+  );
+}
+
+function BudgetBar({ item }: { item: BudgetProgress }) {
+  return (
+    <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <span
+        className={cn("block h-full rounded-full", item.isOverBudget ? "bg-danger" : "bg-primary")}
+        style={{ width: `${item.percentage}%` }}
+      />
+    </span>
   );
 }

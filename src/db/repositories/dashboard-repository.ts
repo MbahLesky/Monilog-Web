@@ -3,7 +3,7 @@ import { historyRepository } from "@/db/repositories/history-repository";
 import type { AccountBalanceSnapshot, LedgerHistoryItem } from "@/types";
 import { toDateInputValue } from "@/utils/date-utils";
 
-const RECENT_COUNT = 5;
+const RECENT_COUNT = 4;
 
 export interface DashboardSnapshot {
   currentBalance: number;

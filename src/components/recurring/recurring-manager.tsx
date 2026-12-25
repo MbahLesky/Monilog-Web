@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Plus, Repeat, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Row, RowList, SectionTitle } from "@/components/data-display/row-list";
+import { Tile, TileGrid } from "@/components/data-display/tile";
 import { AmountInput } from "@/components/forms/amount-input";
 import { FieldShell } from "@/components/forms/field-shell";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ const FREQUENCIES: RecurringFrequency[] = ["daily", "weekly", "monthly", "yearly
 /** [compact] is the Home version: only what is active, and nothing when empty. */
 export function RecurringManager({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const settings = useSettings();
   const items = useLiveQuery(() => recurringRepository.listActive(), [settings?.userId]);
   const [isOpen, setIsOpen] = useState(false);
@@ -43,23 +45,19 @@ export function RecurringManager({ compact = false }: { compact?: boolean }) {
     if (active.length === 0) return null;
     return (
       <section>
-        <SectionTitle
-          action={
-            <Link
-              to={settingsPath("repeating")}
-              className="rounded-md px-2 py-1.5 text-sm font-medium text-primary hover:underline"
-            >
-              {t("edit")}
-            </Link>
-          }
-        >
-          {t("repeating")}
-        </SectionTitle>
-        <RowList>
+        <SectionTitle>{t("repeating")}</SectionTitle>
+        <TileGrid className="sm:grid-cols-3">
           {active.map((item) => (
-            <Row key={item.id} icon={Repeat} title={item.description} subtitle={subtitleOf(item)} value={valueOf(item)} />
+            <Tile
+              key={item.id}
+              icon={Repeat}
+              title={item.description}
+              value={valueOf(item)}
+              detail={t("nextOn", { date: formatDay(toLedgerDay(item.nextOccurrence)) })}
+              onClick={() => navigate(settingsPath("repeating"))}
+            />
           ))}
-        </RowList>
+        </TileGrid>
       </section>
     );
   }

@@ -1,14 +1,14 @@
 import { useMemo } from "react";
-import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { BudgetManager } from "@/components/budget/budget-manager";
-import { Row, RowList, SectionTitle } from "@/components/data-display/row-list";
+import { SectionTitle } from "@/components/data-display/row-list";
 import { Stat } from "@/components/data-display/stat";
+import { Tile, TileGrid } from "@/components/data-display/tile";
 import { RecurringManager } from "@/components/recurring/recurring-manager";
 import { dashboardRepository } from "@/db/repositories/dashboard-repository";
 import { settingsPath } from "@/features/settings/settings-sections";
-import { EntryRow } from "@/features/transactions/entry-row";
+import { EntryTile } from "@/features/transactions/entry-row";
 import { useSettings } from "@/hooks/use-settings";
 import { getAccountIcon } from "@/lib/account-icons";
 import { useLiveQuery } from "@/lib/live-query";
@@ -28,7 +28,7 @@ export function DashboardPage() {
 
   const name = (settings.displayName || profile?.name || "").trim();
   const firstName = name.split(/\s+/)[0];
-  const money = (value: number) => formatCurrency(value, settings.currencyCode);
+  const balance = formatCurrency(snapshot.currentBalance, settings.currencyCode);
   const leftThisMonth = snapshot.receivedThisMonth - snapshot.spentThisMonth;
 
   return (
@@ -45,13 +45,6 @@ export function DashboardPage() {
             <p className="text-xs text-white/85 first-letter:uppercase">{month}</p>
           </div>
           <Link
-            to={ROUTES.chat}
-            aria-label={t("assistant")}
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
-          >
-            <Sparkles className="size-[1.125rem]" />
-          </Link>
-          <Link
             to={settingsPath("profile")}
             aria-label={t("profile")}
             className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-base font-semibold uppercase hover:bg-white/25"
@@ -61,7 +54,9 @@ export function DashboardPage() {
         </div>
 
         <p className="mt-5 text-sm text-white/90">{t("currentBalance")}</p>
-        <p className="mt-0.5 break-words text-3xl font-semibold tabular-nums">{money(snapshot.currentBalance)}</p>
+        <p className="mt-0.5 whitespace-nowrap font-bold leading-tight tabular-nums" style={balanceSize(balance)}>
+          {balance}
+        </p>
         <p className="mt-1 text-xs text-white/85">{t("includesOpeningBalances")}</p>
 
         <div className="mt-5 grid grid-cols-2 gap-3">
@@ -91,12 +86,10 @@ export function DashboardPage() {
       </div>
 
       <section>
-        <SectionTitle action={<TextLink to={settingsPath("accounts")}>{t("edit")}</TextLink>}>
-          {t("accounts")}
-        </SectionTitle>
-        <RowList>
+        <SectionTitle>{t("accounts")}</SectionTitle>
+        <TileGrid className="sm:grid-cols-3">
           {snapshot.accounts.map((account) => (
-            <Row
+            <Tile
               key={account.id}
               icon={getAccountIcon(account.type)}
               title={account.name}
@@ -105,21 +98,17 @@ export function DashboardPage() {
               onClick={() => navigate(`${ROUTES.transactions}?account=${encodeURIComponent(account.id)}`)}
             />
           ))}
-        </RowList>
+        </TileGrid>
       </section>
 
       <section>
-        <SectionTitle
-          action={snapshot.recent.length > 0 ? <TextLink to={ROUTES.transactions}>{t("seeAll")}</TextLink> : undefined}
-        >
-          {t("recent")}
-        </SectionTitle>
+        <SectionTitle>{t("recent")}</SectionTitle>
         {snapshot.recent.length > 0 ? (
-          <RowList>
+          <TileGrid className="sm:grid-cols-4">
             {snapshot.recent.map((item) => (
-              <EntryRow key={item.id} item={item} showDay />
+              <EntryTile key={item.id} item={item} />
             ))}
-          </RowList>
+          </TileGrid>
         ) : (
           <p className="rounded-xl border border-dashed border-border bg-card/50 px-4 py-5 text-center text-sm text-muted-foreground">
             {t("recentEmpty")}
@@ -133,12 +122,9 @@ export function DashboardPage() {
   );
 }
 
-function TextLink({ to, children }: { to: string; children: string }) {
-  return (
-    <Link to={to} className="rounded-md px-2 py-1.5 text-sm font-medium text-primary hover:underline">
-      {children}
-    </Link>
-  );
+/** The balance is the biggest thing on the page, and stays on one line however long it gets. */
+function balanceSize(text: string) {
+  return { fontSize: `clamp(1.25rem, calc((100vw - 5rem) / ${(text.length * 0.62).toFixed(1)}), 2.75rem)` };
 }
 
 function DashboardSkeleton({ label }: { label: string }) {
