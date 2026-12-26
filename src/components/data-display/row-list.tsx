@@ -11,9 +11,14 @@ export function RowList({ children, className }: { children: ReactNode; classNam
   );
 }
 
-export function RowIcon({ icon: Icon }: { icon: LucideIcon }) {
+export function RowIcon({ icon: Icon, isDanger }: { icon: LucideIcon; isDanger?: boolean }) {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+    <span
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-lg",
+        isDanger ? "bg-danger/10 text-danger" : "bg-primary/10 text-primary"
+      )}
+    >
       <Icon className="size-4" />
     </span>
   );
@@ -30,16 +35,29 @@ interface RowProps {
   opens?: boolean;
   /** The row whose page is showing beside the list. */
   isActive?: boolean;
+  /** Erases something for good. */
+  isDanger?: boolean;
   /** Control at the end of the row, such as a switch. */
   children?: ReactNode;
 }
 
-export function Row({ icon, title, subtitle, value, valueClassName, onClick, opens, isActive, children }: RowProps) {
+export function Row({
+  icon,
+  title,
+  subtitle,
+  value,
+  valueClassName,
+  onClick,
+  opens,
+  isActive,
+  isDanger,
+  children
+}: RowProps) {
   const content = (
     <>
-      {icon ? <RowIcon icon={icon} /> : null}
+      {icon ? <RowIcon icon={icon} isDanger={isDanger} /> : null}
       <span className="min-w-0 flex-1">
-        <span className="block break-words text-sm leading-snug">{title}</span>
+        <span className={cn("block break-words text-sm leading-snug", isDanger && "text-danger")}>{title}</span>
         {subtitle ? (
           <span className="block break-words text-xs leading-snug text-muted-foreground">{subtitle}</span>
         ) : null}

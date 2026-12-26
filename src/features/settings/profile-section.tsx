@@ -6,6 +6,7 @@ import { FieldShell } from "@/components/forms/field-shell";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { TypedConfirmDialog } from "@/components/ui/typed-confirm-dialog";
 import { ROUTES } from "@/routes/route-constants";
 import { useAuthStore } from "@/store/auth-store";
 import type { AppSettings } from "@/types";
@@ -19,6 +20,8 @@ export function ProfileSection({ settings }: { settings: AppSettings }) {
   const signOut = useAuthStore((state) => state.signOut);
   const [name, setName] = useState(settings.displayName || profile?.name || "");
   const [isSaving, setIsSaving] = useState(false);
+  const deleteAccount = useAuthStore((state) => state.deleteAccount);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
 
   async function handleSave() {
@@ -40,6 +43,16 @@ export function ProfileSection({ settings }: { settings: AppSettings }) {
       navigate(ROUTES.welcome, { replace: true });
     } catch {
       toast.error(t("authErrorNetwork"));
+    }
+  }
+
+  async function handleDelete() {
+    try {
+      await deleteAccount();
+      toast.success(t("deleteMyAccountDone"));
+      navigate(ROUTES.welcome, { replace: true });
+    } catch {
+      toast.error(t("eraseFailed"));
     }
   }
 
@@ -74,6 +87,13 @@ export function ProfileSection({ settings }: { settings: AppSettings }) {
           <Button variant="outline" size="lg" className="text-danger" onClick={() => setIsLeaving(true)}>
             {t("authSignOut")}
           </Button>
+          <button
+            type="button"
+            className="mx-auto rounded-md px-3 py-2 text-sm text-danger hover:underline"
+            onClick={() => setIsDeleting(true)}
+          >
+            {t("deleteMyAccount")}
+          </button>
         </div>
       ) : (
         <div className="grid gap-3 border-t border-border/70 pt-4">
@@ -94,6 +114,15 @@ export function ProfileSection({ settings }: { settings: AppSettings }) {
         confirmLabel={t("authSignOut")}
         onConfirm={() => void handleSignOut()}
         onClose={() => setIsLeaving(false)}
+      />
+      <TypedConfirmDialog
+        open={isDeleting}
+        title={t("deleteMyAccountTitle")}
+        body={t("deleteMyAccountBody")}
+        word={t("deleteWord")}
+        confirmLabel={t("deleteMyAccount")}
+        onConfirm={handleDelete}
+        onClose={() => setIsDeleting(false)}
       />
     </>
   );

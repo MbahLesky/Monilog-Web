@@ -8,6 +8,7 @@ import { notifyDatabaseChange } from "@/lib/live-query";
 import { getDeviceLanguage } from "@/i18n/device-language";
 import type { Profile } from "@/types";
 import { accountsRepository } from "@/db/repositories/accounts-repository";
+import { eraseRepository } from "@/db/repositories/erase-repository";
 import { settingsRepository } from "@/db/repositories/settings-repository";
 import { workspaceRepository } from "@/db/repositories/workspace-repository";
 import { transactionsRepository } from "@/db/repositories/transactions-repository";
@@ -44,6 +45,7 @@ interface AuthState {
   signInWithGoogleCredential: (idToken: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   saveName: (name: string) => Promise<void>;
 }
 
@@ -281,6 +283,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   resetPassword: async (email) => {
     await supabaseAuthService.sendPasswordReset(email);
     trackEvent(ANALYTICS_EVENTS.passwordResetRequested);
+  },
+
+  deleteAccount: async () => {
+    await eraseRepository.deleteMyAccount();
+    // The login is gone, so this only clears what this browser still remembers.
+    await get().signOut();
   },
 
   signOut: async () => {
