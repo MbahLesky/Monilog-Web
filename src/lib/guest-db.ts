@@ -39,6 +39,13 @@ export function clearGuestData() {
   }
 }
 
+/** Forgets what a guest recorded, but not their name, currency and other choices. */
+export function resetGuestRecords() {
+  for (const table of GUEST_TABLES) {
+    if (table !== "profiles") localStorage.removeItem(STORAGE_PREFIX + table);
+  }
+}
+
 export function isGuestModeSaved() {
   try {
     return localStorage.getItem(GUEST_FLAG) === "true";

@@ -18,6 +18,7 @@ const buttonVariants = cva(
           "bg-transparent text-foreground hover:bg-primary/5 hover:text-primary dark:hover:bg-primary/15",
         outline:
           "border border-border bg-card text-foreground hover:border-primary/30 hover:bg-primary/5",
+        danger: "bg-danger text-white hover:bg-danger/90",
         subtle:
           "bg-surface-tint text-primary hover:bg-primary/10 dark:bg-surface-tint dark:text-primary-foreground"
       },

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowRightLeft, DatabaseBackup, FileDown, FileUp, History, PencilLine, PlayCircle } from "lucide-react";
+import { ArrowRightLeft, DatabaseBackup, FileDown, FileUp, History, PencilLine, PlayCircle, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Row, RowList } from "@/components/data-display/row-list";
@@ -9,6 +9,8 @@ import { FieldShell } from "@/components/forms/field-shell";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
+import { TypedConfirmDialog } from "@/components/ui/typed-confirm-dialog";
+import { eraseRepository } from "@/db/repositories/erase-repository";
 import { settingsRepository } from "@/db/repositories/settings-repository";
 import { useRestoreBackup } from "@/features/import-export/use-restore-backup";
 import i18n from "@/i18n";
@@ -17,6 +19,7 @@ import { applyTheme } from "@/lib/theme";
 import { ROUTES } from "@/routes/route-constants";
 import { jsonBackupService } from "@/services/json-backup-service";
 import { notificationService } from "@/services/notification-service";
+import { useAuthStore } from "@/store/auth-store";
 import { useUiStore } from "@/store/ui-store";
 import type { AppLanguage, AppSettings, ThemeMode } from "@/types";
 
@@ -133,6 +136,18 @@ export function DataSection() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { restore, fileInput } = useRestoreBackup();
+  const isSignedIn = useAuthStore((state) => Boolean(state.user));
+  const [isResetting, setIsResetting] = useState(false);
+
+  async function resetData() {
+    try {
+      await eraseRepository.resetMyData();
+      setIsResetting(false);
+      toast.success(t("resetDone"));
+    } catch {
+      toast.error(t("eraseFailed"));
+    }
+  }
 
   async function backUp() {
     try {
@@ -170,7 +185,25 @@ export function DataSection() {
         />
         <Row icon={History} title={t("restoreFromBackup")} subtitle={t("webRestoreSubtitle")} onClick={restore} />
       </RowList>
+      <RowList>
+        <Row
+          icon={RotateCcw}
+          title={t("resetData")}
+          subtitle={t("resetDataSubtitle")}
+          onClick={() => setIsResetting(true)}
+          isDanger
+        />
+      </RowList>
       {fileInput}
+      <TypedConfirmDialog
+        open={isResetting}
+        title={t("resetDataTitle")}
+        body={t(isSignedIn ? "resetDataBody" : "resetDataGuestBody")}
+        word={t("resetWord")}
+        confirmLabel={t("resetData")}
+        onConfirm={resetData}
+        onClose={() => setIsResetting(false)}
+      />
     </>
   );
 }
