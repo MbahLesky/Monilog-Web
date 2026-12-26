@@ -1,5 +1,5 @@
-// Bumped whenever APP_SHELL changes, so the activate handler evicts the old cache.
-const CACHE_NAME = "monilog-shell-v3";
+// Bumped whenever APP_SHELL or the caching rules change, so the activate handler evicts the old cache.
+const CACHE_NAME = "monilog-shell-v4";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -31,7 +31,9 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
 
-  if (request.method !== "GET") {
+  // Only the app's own files are kept. The person's records come from another
+  // origin and must always be read fresh.
+  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) {
     return;
   }
 
@@ -53,8 +55,10 @@ self.addEventListener("fetch", (event) => {
 
       return fetch(request)
         .then((networkResponse) => {
-          const clonedResponse = networkResponse.clone();
-          void caches.open(CACHE_NAME).then((cache) => cache.put(request, clonedResponse));
+          if (networkResponse.ok) {
+            const clonedResponse = networkResponse.clone();
+            void caches.open(CACHE_NAME).then((cache) => cache.put(request, clonedResponse));
+          }
           return networkResponse;
         })
         .catch(() => caches.match("/offline.html"));

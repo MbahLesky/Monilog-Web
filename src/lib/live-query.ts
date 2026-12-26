@@ -87,11 +87,14 @@ export function useLiveQuery<T>(
 
   useEffect(() => {
     let isCancelled = false;
+    let latestRun = 0;
 
     async function execute() {
+      const run = ++latestRun;
       try {
         const result = await querierRef.current();
-        if (!isCancelled) {
+        // A slow, older answer must not replace a newer one.
+        if (!isCancelled && run === latestRun) {
           setData(result);
         }
       } catch (err) {
