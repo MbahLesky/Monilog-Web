@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { toast } from "sonner";
 import { ArrowRightLeft, DatabaseBackup, FileDown, FileUp, History, PencilLine, PlayCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -10,7 +11,9 @@ import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { settingsRepository } from "@/db/repositories/settings-repository";
 import { useRestoreBackup } from "@/features/import-export/use-restore-backup";
+import i18n from "@/i18n";
 import { useLiveQuery } from "@/lib/live-query";
+import { applyTheme } from "@/lib/theme";
 import { ROUTES } from "@/routes/route-constants";
 import { jsonBackupService } from "@/services/json-backup-service";
 import { notificationService } from "@/services/notification-service";
@@ -33,32 +36,50 @@ export function CurrencySection({ settings }: { settings: AppSettings }) {
 
 export function LookSection({ settings }: { settings: AppSettings }) {
   const { t } = useTranslation();
-  const save = useSaveSettings();
+  const [choice, setChoice] = useState<Partial<Pick<AppSettings, "language" | "themeMode">>>({});
+  const language = choice.language ?? settings.language;
+  const themeMode = choice.themeMode ?? settings.themeMode;
+
+  // The app changes at once. Saving to the account can take a while on a slow connection.
+  async function choose(updates: typeof choice) {
+    setChoice((current) => ({ ...current, ...updates }));
+    if (updates.language) void i18n.changeLanguage(updates.language);
+    if (updates.themeMode) applyTheme(updates.themeMode);
+    try {
+      await settingsRepository.updateSettings(updates);
+    } catch {
+      toast.error(t("saveFailed"));
+      setChoice({});
+      void i18n.changeLanguage(settings.language);
+      applyTheme(settings.themeMode);
+    }
+  }
+
   return (
     <>
       <div className="grid gap-2">
         <p className="text-sm font-medium">{t("language")}</p>
         <Segmented<AppLanguage>
           label={t("language")}
-          value={settings.language}
+          value={language}
           options={[
             { value: "en", label: "English" },
             { value: "fr", label: "Français" }
           ]}
-          onChange={(language) => save({ language })}
+          onChange={(language) => void choose({ language })}
         />
       </div>
       <div className="grid gap-2">
         <p className="text-sm font-medium">{t("theme")}</p>
         <Segmented<ThemeMode>
           label={t("theme")}
-          value={settings.themeMode}
+          value={themeMode}
           options={[
             { value: "light", label: t("light") },
             { value: "dark", label: t("dark") },
             { value: "system", label: t("system") }
           ]}
-          onChange={(themeMode) => save({ themeMode })}
+          onChange={(themeMode) => void choose({ themeMode })}
         />
       </div>
     </>

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { useSettings } from "@/hooks/use-settings";
+import { applyTheme } from "@/lib/theme";
 import type { ThemeMode } from "@/types";
 
 const STORAGE_KEY = "moniilog_theme";
@@ -21,13 +22,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const isDark = themeMode === "dark" || (themeMode === "system" && darkQuery.matches);
-      document.documentElement.classList.toggle("dark", isDark);
-      document
-        .querySelector('meta[name="theme-color"]')
-        ?.setAttribute("content", isDark ? "#020617" : "#F8FAFC");
-    };
+    const apply = () => applyTheme(themeMode);
 
     apply();
     try {
