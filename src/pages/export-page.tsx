@@ -62,7 +62,7 @@ export function ExportPage() {
   }
 
   return (
-    <PageShell title={t("exportPdfCsv")} onBack={() => navigate(settingsPath("data"))}>
+    <PageShell title={t("exportPdfCsv")} onBack={() => navigate(settingsPath("data"))} className="lg:mx-auto lg:w-full lg:max-w-3xl">
       <form
         className="grid gap-4 rounded-xl border border-border/70 bg-card p-4"
         onSubmit={(event) => {

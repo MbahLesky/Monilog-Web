@@ -136,130 +136,137 @@ export function EntryForm({ entryId, initial, currencyCode, accounts, categories
   }
 
   return (
-    <form noValidate className="grid grid-cols-[minmax(0,1fr)] gap-4" onSubmit={(event) => void handleSubmit(event)}>
-      {entryId && initial.type === "transfer" ? null : (
-        <Segmented<LedgerEntryType>
-          label={t("type")}
-          value={type}
-          options={[
-            { value: "expense", label: t("expense"), activeClassName: "text-danger" },
-            { value: "income", label: t("income"), activeClassName: "text-primary" },
-            // An existing expense can't become a transfer: they are stored apart.
-            ...(entryId ? [] : [{ value: "transfer" as const, label: t("transfer") }])
-          ]}
-          onChange={changeType}
-        />
-      )}
-      {tip?.(Boolean(amount && amount > 0))}
+    <form noValidate className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:gap-8"
+      onSubmit={(event) => void handleSubmit(event)}
+    >
+      {/* Two columns on a computer; on a phone the parts simply follow each other. */}
+      <div className="contents lg:grid lg:min-w-0 lg:content-start lg:gap-4">
+        {entryId && initial.type === "transfer" ? null : (
+          <Segmented<LedgerEntryType>
+            label={t("type")}
+            value={type}
+            options={[
+              { value: "expense", label: t("expense"), activeClassName: "text-danger" },
+              { value: "income", label: t("income"), activeClassName: "text-primary" },
+              // An existing expense can't become a transfer: they are stored apart.
+              ...(entryId ? [] : [{ value: "transfer" as const, label: t("transfer") }])
+            ]}
+            onChange={changeType}
+          />
+        )}
+        {tip?.(Boolean(amount && amount > 0))}
 
-      <div className="py-1 text-center">
-        <label htmlFor="amount" className="text-xs text-muted-foreground">
-          {t("amountIn", { currency: getCurrencySymbol(currencyCode) })}
-        </label>
-        <AmountInput
-          id="amount"
-          data-large=""
-          autoFocus={!entryId}
-          placeholder="0"
-          className="h-16 border-0 bg-transparent px-0 text-center text-4xl font-semibold shadow-none hover:border-0 focus-visible:shadow-none"
-          value={values.amount}
-          onValueChange={(text) => change({ amount: text })}
-        />
+        <div className="py-1 text-center">
+          <label htmlFor="amount" className="text-xs text-muted-foreground">
+            {t("amountIn", { currency: getCurrencySymbol(currencyCode) })}
+          </label>
+          <AmountInput
+            id="amount"
+            data-large=""
+            autoFocus={!entryId}
+            placeholder="0"
+            className="h-16 border-0 bg-transparent px-0 text-center text-4xl font-semibold shadow-none hover:border-0 focus-visible:shadow-none"
+            value={values.amount}
+            onValueChange={(text) => change({ amount: text })}
+          />
+        </div>
+
+        {isTransfer ? null : (
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium">{t("category")}</legend>
+            <div className="flex flex-wrap gap-2">
+              {quick.map((category) => (
+                <CategoryChip
+                  key={category.id}
+                  category={category}
+                  isActive={category.id === values.categoryId}
+                  onClick={() => change({ categoryId: category.id })}
+                />
+              ))}
+              <Chip icon={Ellipsis} label={t("more")} onClick={() => setIsChoosingCategory(true)} />
+            </div>
+          </fieldset>
+        )}
       </div>
 
-      {isTransfer ? null : (
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium">{t("category")}</legend>
-          <div className="flex flex-wrap gap-2">
-            {quick.map((category) => (
-              <CategoryChip
-                key={category.id}
-                category={category}
-                isActive={category.id === values.categoryId}
-                onClick={() => change({ categoryId: category.id })}
-              />
-            ))}
-            <Chip icon={Ellipsis} label={t("more")} onClick={() => setIsChoosingCategory(true)} />
-          </div>
-        </fieldset>
-      )}
-
-      <div className="divide-y divide-border/70 rounded-xl border border-border/70 bg-card px-3.5">
-        <AccountRow
-          id="account"
-          label={t(type === "income" ? "intoLabel" : "fromLabel")}
-          icon={getAccountIcon(account?.type ?? "other")}
-          accounts={accounts}
-          value={values.accountId}
-          onChange={(accountId) => change({ accountId })}
-        />
-        {isTransfer ? (
+      <div className="contents lg:grid lg:min-w-0 lg:content-start lg:gap-4">
+        <div className="divide-y divide-border/70 rounded-xl border border-border/70 bg-card px-3.5">
           <AccountRow
-            id="toAccount"
-            label={t("intoLabel")}
-            icon={LogIn}
+            id="account"
+            label={t(type === "income" ? "intoLabel" : "fromLabel")}
+            icon={getAccountIcon(account?.type ?? "other")}
             accounts={accounts}
-            value={values.toAccountId}
-            onChange={(toAccountId) => change({ toAccountId })}
+            value={values.accountId}
+            onChange={(accountId) => change({ accountId })}
           />
-        ) : null}
-        <FieldRow id="day" icon={CalendarDays} label={t("date")}>
-          <input
-            id="day"
-            type="date"
-            value={values.day}
-            onChange={(event) => change({ day: event.target.value })}
-            className="min-h-10 rounded-md bg-transparent text-right text-sm font-medium"
-          />
-        </FieldRow>
-        <FieldRow id="note" icon={AlignLeft} label={t("note")}>
-          <input
-            id="note"
-            type="text"
-            maxLength={140}
-            autoComplete="off"
-            placeholder={t("optionalField")}
-            value={values.note}
-            onChange={(event) => change({ note: event.target.value })}
-            className="min-h-10 w-full min-w-0 rounded-md bg-transparent text-right text-sm font-medium placeholder:text-muted-foreground"
-          />
-        </FieldRow>
-        {isTransfer ? (
-          <FieldRow id="sourceFee" icon={Coins} label={t("fee")}>
-            <AmountInput
-              id="sourceFee"
-              placeholder="0"
-              value={values.sourceFee}
-              onValueChange={(text) => change({ sourceFee: text })}
-              className="h-10 border-0 bg-transparent px-0 text-right font-medium shadow-none"
+          {isTransfer ? (
+            <AccountRow
+              id="toAccount"
+              label={t("intoLabel")}
+              icon={LogIn}
+              accounts={accounts}
+              value={values.toAccountId}
+              onChange={(toAccountId) => change({ toAccountId })}
+            />
+          ) : null}
+          <FieldRow id="day" icon={CalendarDays} label={t("date")}>
+            <input
+              id="day"
+              type="date"
+              value={values.day}
+              onChange={(event) => change({ day: event.target.value })}
+              className="min-h-10 rounded-md bg-transparent text-right text-sm font-medium"
             />
           </FieldRow>
-        ) : null}
-        {isTransfer && initial.destinationFee ? (
-          <FieldRow id="destinationFee" icon={Coins} label={t("destinationFee")}>
-            <AmountInput
-              id="destinationFee"
-              placeholder="0"
-              value={values.destinationFee}
-              onValueChange={(text) => change({ destinationFee: text })}
-              className="h-10 border-0 bg-transparent px-0 text-right font-medium shadow-none"
+          <FieldRow id="note" icon={AlignLeft} label={t("note")}>
+            <input
+              id="note"
+              type="text"
+              maxLength={140}
+              autoComplete="off"
+              placeholder={t("optionalField")}
+              value={values.note}
+              onChange={(event) => change({ note: event.target.value })}
+              className="min-h-10 w-full min-w-0 rounded-md bg-transparent text-right text-sm font-medium placeholder:text-muted-foreground"
             />
           </FieldRow>
-        ) : null}
-      </div>
+          {isTransfer ? (
+            <FieldRow id="sourceFee" icon={Coins} label={t("fee")}>
+              <AmountInput
+                id="sourceFee"
+                placeholder="0"
+                value={values.sourceFee}
+                onValueChange={(text) => change({ sourceFee: text })}
+                className="h-10 border-0 bg-transparent px-0 text-right font-medium shadow-none"
+              />
+            </FieldRow>
+          ) : null}
+          {isTransfer && initial.destinationFee ? (
+            <FieldRow id="destinationFee" icon={Coins} label={t("destinationFee")}>
+              <AmountInput
+                id="destinationFee"
+                placeholder="0"
+                value={values.destinationFee}
+                onValueChange={(text) => change({ destinationFee: text })}
+                className="h-10 border-0 bg-transparent px-0 text-right font-medium shadow-none"
+              />
+            </FieldRow>
+          ) : null}
+        </div>
 
-      {/* Stays above the menu, so it never has to be looked for on a phone. */}
-      <div className="sticky bottom-24 z-10 grid rounded-2xl bg-background lg:static">
-        <Button type="submit" size="lg" isLoading={isSaving}>
-          {t("save")}
-        </Button>
+        {/* Stays above the menu, so it never has to be looked for on a phone. */}
+        <div className="sticky bottom-24 z-10 grid rounded-2xl bg-background lg:static">
+          <Button type="submit" size="lg" isLoading={isSaving}>
+            {t("save")}
+          </Button>
+        </div>
+        {entryId ? (
+          <Button type="button" size="lg" variant="ghost" className="text-danger" onClick={() => setIsDeleting(true)}>
+            <Trash2 className="size-4" />
+            {t("delete")}
+          </Button>
+        ) : null}
       </div>
-      {entryId ? (
-        <Button type="button" size="lg" variant="ghost" className="text-danger" onClick={() => setIsDeleting(true)}>
-          <Trash2 className="size-4" />
-          {t("delete")}
-        </Button>
-      ) : null}
 
       <ConfirmDialog
         open={isDeleting}

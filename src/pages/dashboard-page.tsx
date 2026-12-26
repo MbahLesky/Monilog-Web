@@ -32,10 +32,10 @@ export function DashboardPage() {
   const leftThisMonth = snapshot.receivedThisMonth - snapshot.spentThisMonth;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-3 lg:gap-6">
       <section
         data-tour="balance"
-        className="rounded-3xl bg-gradient-to-br from-[#08867f] to-[#0a736d] p-5 text-white shadow-card"
+        className="rounded-3xl bg-gradient-to-br from-[#08867f] to-[#0a736d] p-5 text-white shadow-card lg:col-span-2 lg:p-7"
       >
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -72,7 +72,7 @@ export function DashboardPage() {
         </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:gap-6">
         <Stat label={t("spentToday")} value={formatAmount(snapshot.spentToday)} />
         {snapshot.receivedThisMonth > 0 ? (
           <Stat
@@ -85,9 +85,9 @@ export function DashboardPage() {
         )}
       </div>
 
-      <section>
+      <section className="lg:col-span-3">
         <SectionTitle>{t("accounts")}</SectionTitle>
-        <TileGrid className="sm:grid-cols-3">
+        <TileGrid className="sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]">
           {snapshot.accounts.map((account) => (
             <Tile
               key={account.id}
@@ -101,10 +101,10 @@ export function DashboardPage() {
         </TileGrid>
       </section>
 
-      <section>
+      <section className="lg:col-span-3">
         <SectionTitle>{t("recent")}</SectionTitle>
         {snapshot.recent.length > 0 ? (
-          <TileGrid className="sm:grid-cols-4">
+          <TileGrid className="sm:grid-cols-4 max-lg:[&>*:nth-child(n+5)]:hidden">
             {snapshot.recent.map((item) => (
               <EntryTile key={item.id} item={item} />
             ))}
@@ -116,8 +116,10 @@ export function DashboardPage() {
         )}
       </section>
 
-      <BudgetManager compact />
-      <RecurringManager compact />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 empty:hidden lg:col-span-3 lg:grid-cols-2 lg:gap-6 lg:[&>*:only-child]:col-span-2">
+        <BudgetManager compact />
+        <RecurringManager compact />
+      </div>
     </div>
   );
 }

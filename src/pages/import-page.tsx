@@ -10,7 +10,7 @@ export function ImportPage() {
   const navigate = useNavigate();
 
   return (
-    <PageShell title={t("importRecords")} onBack={() => navigate(settingsPath("data"))}>
+    <PageShell title={t("importRecords")} onBack={() => navigate(settingsPath("data"))} className="lg:mx-auto lg:w-full lg:max-w-3xl">
       <ImportWorkspace continueLabel={t("navHome")} continueTo={ROUTES.dashboard} />
     </PageShell>
   );

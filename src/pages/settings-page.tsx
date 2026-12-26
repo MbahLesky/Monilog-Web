@@ -34,6 +34,7 @@ import {
 import { CategoriesSection } from "@/features/settings/categories-section";
 import { ProfileSection } from "@/features/settings/profile-section";
 import { SETTINGS_SECTIONS, settingsPath, type SettingsSection } from "@/features/settings/settings-sections";
+import { useIsDesktop } from "@/hooks/use-is-desktop";
 import { useSettings } from "@/hooks/use-settings";
 import { APP_BUILD, APP_VERSION } from "@/lib/constants";
 import { useLiveQuery } from "@/lib/live-query";
@@ -73,11 +74,14 @@ export function SettingsPage() {
   const accounts = useLiveQuery(() => accountsRepository.listActive(), [settings?.userId]);
   const reminder = useLiveQuery(() => settingsRepository.getNotificationPreferences(), []);
 
-  const section = SETTINGS_SECTIONS.find((item) => item === params.get("section"));
+  const isDesktop = useIsDesktop();
+  const openSection = SETTINGS_SECTIONS.find((item) => item === params.get("section"));
+  // A computer has room for the list and a page side by side, so one is always open.
+  const section = openSection ?? (isDesktop ? "profile" : undefined);
 
   if (!settings) return <PageShell title={t("settings")}>{null}</PageShell>;
 
-  if (section) {
+  if (section && !isDesktop) {
     const { title, render } = SECTIONS[section];
     return (
       <PageShell title={t(title)} onBack={() => navigate(ROUTES.settings)}>
@@ -95,13 +99,14 @@ export function SettingsPage() {
       value={extra.hint}
       valueClassName="text-xs font-normal text-muted-foreground"
       opens
+      isActive={isDesktop && id === section}
     />
   );
 
   const version = t("version", { version: APP_VERSION, build: APP_BUILD });
 
-  return (
-    <PageShell title={t("settings")}>
+  const list = (
+    <>
       <RowList>
         {row("profile", {
           title: settings.displayName || (profile?.name ?? undefined),
@@ -148,6 +153,22 @@ export function SettingsPage() {
       >
         {version}
       </button>
+    </>
+  );
+
+  if (!section) return <PageShell title={t("settings")}>{list}</PageShell>;
+
+  return (
+    <PageShell title={t("settings")}>
+      <div className="grid grid-cols-[20rem_minmax(0,1fr)] items-start gap-8">
+        <div className="grid gap-4">{list}</div>
+        <section key={section} aria-labelledby="settings-section" className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
+          <h2 id="settings-section" className="text-lg font-semibold leading-8">
+            {t(SECTIONS[section].title)}
+          </h2>
+          {SECTIONS[section].render(settings)}
+        </section>
+      </div>
     </PageShell>
   );
 }

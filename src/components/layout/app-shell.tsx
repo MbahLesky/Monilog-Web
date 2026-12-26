@@ -64,7 +64,7 @@ export function AppShell() {
             {t("offlineNotice")}
           </p>
         ) : null}
-        <div className="mx-auto w-full max-w-2xl px-5 py-4 lg:py-8">
+        <div className="mx-auto w-full max-w-2xl px-5 py-4 lg:max-w-7xl lg:px-8 2xl:max-w-[96rem] lg:py-8">
           <Outlet />
         </div>
       </main>

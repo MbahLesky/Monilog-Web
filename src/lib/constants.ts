@@ -1,8 +1,8 @@
 import type { AccountType } from "@/types/common";
 
 export const APP_NAME = "Moniilog";
-export const APP_VERSION = "1.4.0";
-export const APP_BUILD = "10";
+export const APP_VERSION = "1.4.1";
+export const APP_BUILD = "11";
 
 export const SETTINGS_ROW_ID = "app-settings";
 
