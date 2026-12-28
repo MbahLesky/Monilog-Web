@@ -27,6 +27,7 @@
 - ~~[x] **WEB-022:** Remove Disturbing Sync Banner & Read/Write Directly to/from Supabase Database (`v1.3.2` Build 8)~~
 - ~~[x] **WEB-023:** Rename "Bank Statement" to "Financial Statement" Across Export & Settings Pages & Align Cross-Platform Balance Parity~~
 - ~~[x] **WEB-024:** Make First Use Simple, Matching Mobile 1.4.0: working "Continue without an account", one question per setup page, one 7-step tour, compact Home, simpler Add/History/Settings, new Analytics, full English & French (`v1.4.0` Build 10)~~
+- ~~[x] **WEB-025:** Income and Expense Report (PDF): replaces the old statement; pick dates and accounts, totals, spending by category and every record, in English and French (`v1.6.0` Build 14)~~
 
 ---
 
